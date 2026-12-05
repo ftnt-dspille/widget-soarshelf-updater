@@ -107,14 +107,17 @@
         });
     };
 
-    // Install a verified package through the FortiSOAR widget import route.
-    // NOT YET VERIFIED against the Widget Library UI request log: this is the
-    // route pyfsr documents (POST /api/3/widgets/import). Replace with the
-    // UI's own call once the live discovery is done.
+    // Install a verified package through the same call the Content Hub upload
+    // makes: POST solutionpacks/install?$type=widget&$replace=<bool> with the
+    // .tgz as multipart field "file" (found in the app's own bundle, the
+    // Content Hub upload service). The Upload Widget entry is gated by the
+    // BYOW acknowledgement (allowCustomWidget). The publish step and the live
+    // result (installed, not draft) are NOT yet verified on a box.
     function installPackage(buf, filename) {
       var fd = new FormData();
       fd.append("file", new Blob([buf], { type: "application/octet-stream" }), filename);
-      return $http.post("/api/3/widgets/import", fd, { headers: { "Content-Type": undefined } })
+      var url = "/api/3/solutionpacks/install?$type=widget&$replace=" + (!!$scope.config.replaceExisting);
+      return $http.post(url, fd, { headers: { "Content-Type": undefined } })
         .then(function (r) { return r.data; });
     }
 
