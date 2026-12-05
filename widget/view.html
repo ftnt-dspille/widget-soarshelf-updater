@@ -1,0 +1,37 @@
+<!-- VIEW template. Do NOT put data-ng-controller on the root here -- the harness
+     (and SOAR after publish) wraps the widget with its own ng-controller. -->
+<script src="soarshelfUpdater-1.0.0/widgetAssets/js/soarshelfModel.js"></script>
+<div class="soarshelf-updater" data-testid="soarshelf-updater-root">
+  <div class="su-toolbar">
+    <h3 data-testid="soarshelf-updater-title">Soarshelf Updates</h3>
+    <button type="button" class="btn btn-default btn-sm" data-testid="su-refresh"
+            ng-click="refresh()" ng-disabled="loading">Refresh</button>
+  </div>
+  <p class="text-muted" ng-if="loading">Loading...</p>
+  <p class="text-danger" data-testid="su-error" ng-if="error">{{ error }}</p>
+  <p class="text-muted" data-testid="su-empty" ng-if="!loading && !error && rows.length === 0">
+    Nothing from soarshelf is installed on this FortiSOAR yet.
+  </p>
+  <table class="table table-condensed" ng-if="rows.length" data-testid="su-table">
+    <thead>
+      <tr><th>Name</th><th>Type</th><th>Installed</th><th>Latest</th><th>Status</th><th></th></tr>
+    </thead>
+    <tbody>
+      <tr ng-repeat="row in rows" data-testid="su-row">
+        <td><a ng-href="{{ row.pageUrl }}" target="_blank" rel="noopener">{{ row.title }}</a></td>
+        <td>{{ row.type }}</td>
+        <td>{{ row.installed.version || '-' }}</td>
+        <td>{{ row.version }}</td>
+        <td data-testid="su-status">{{ row.status }}</td>
+        <td>
+          <button type="button" class="btn btn-primary btn-xs" data-testid="su-update"
+                  ng-if="row.canUpdate" ng-click="update(row)">Update</button>
+          <span class="text-muted" ng-if="row.type !== 'widget' && row.status === 'update-available'">
+            Update in FortiSOAR
+          </span>
+          <span data-testid="su-progress" ng-if="progress[row.slug]">{{ progress[row.slug] }}</span>
+        </td>
+      </tr>
+    </tbody>
+  </table>
+</div>
