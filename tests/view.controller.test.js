@@ -149,6 +149,27 @@ describe("soarshelfUpdater view controller", () => {
     expect(ztp.canUpdate).toBe(true);
   });
 
+  test("header counts, badge labels and the catalog read time reach the view", async () => {
+    const { $scope, $httpBackend } = setup({ installed: OLD, byow: true });
+    await ready($httpBackend);
+    expect($scope.counts).toEqual({ installed: 1, updates: 1 });
+    expect($scope.catalogReadAt).toMatch(/\d/);
+    const ztp = $scope.rows.find((r) => r.slug === "ztpf-template-map");
+    expect(ztp.statusLabel).toBe("Update available");
+    expect(ztp.statusTone).toBe("warn");
+  });
+
+  test("a finished update shows the ok tone and the row becomes Up to date", async () => {
+    const { $scope, $httpBackend, $timeout } = setup({ installed: OLD, byow: true, afterInstall: [{ name: "ztpTemplateMap", version: "1.0.1", draft: false }] });
+    await ready($httpBackend);
+    const ztp = $scope.rows.find((r) => r.slug === "ztpf-template-map");
+    await withSubtle(() => settle($scope.update(ztp), $httpBackend, $timeout));
+    expect($scope.toneOf("ztpf-template-map")).toBe("ok");
+    expect($scope.counts.updates).toBe(0);
+    const after = $scope.rows.find((r) => r.slug === "ztpf-template-map");
+    expect(after.statusLabel).toBe("Up to date");
+  });
+
   test("reads the catalog with native fetch and no Authorization header", async () => {
     const { $scope, $httpBackend, state } = setup({ installed: OLD, byow: true });
     await ready($httpBackend);

@@ -80,6 +80,33 @@ describe("base url", () => {
   });
 });
 
+describe("badges, counts and progress tone", () => {
+  test("every status has a readable badge label and tone", () => {
+    expect(m.statusView("update-available")).toEqual({ label: "Update available", tone: "warn" });
+    expect(m.statusView("up-to-date")).toEqual({ label: "Up to date", tone: "ok" });
+    expect(m.statusView("installed-newer")).toEqual({ label: "Newer than soarshelf", tone: "info" });
+    expect(m.statusView("draft")).toEqual({ label: "Draft", tone: "draft" });
+    expect(m.statusView("not-installed").tone).toBe("muted");
+    expect(m.statusView("bogus").label).toBe("bogus");
+  });
+  test("summary counts installed rows and the updates among them, not the not-installed ones", () => {
+    const rows = [
+      { installed: { version: "1.0.0" }, status: "update-available" },
+      { installed: { version: "2.0.0" }, status: "up-to-date" },
+      { installed: null, status: "not-installed" },
+      { installed: { version: "3.0.0" }, status: "update-available" },
+    ];
+    expect(m.summarize(rows)).toEqual({ installed: 3, updates: 2 });
+    expect(m.summarize([])).toEqual({ installed: 0, updates: 0 });
+  });
+  test("progress tone: ok on Updated., busy while a step runs, error otherwise", () => {
+    expect(m.progressTone("Updated.")).toBe("ok");
+    expect(m.progressTone("Installing x.tgz on FortiSOAR...")).toBe("busy");
+    expect(m.progressTone("sha256 mismatch: the download does not match. Not installed.")).toBe("error");
+    expect(m.progressTone("")).toBe("");
+  });
+});
+
 describe("connector matching", () => {
   const box = [
     { name: "fortinet-fortiflex", version: "1.0.0" },

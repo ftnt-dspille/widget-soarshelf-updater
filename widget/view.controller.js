@@ -29,6 +29,9 @@
     // Build Your Own Widget state of this box. Stays false until it is read
     // as on; any failure to read it leaves the widget in explain-and-link mode.
     $scope.byow = false;
+    $scope.counts = { installed: 0, updates: 0 };
+    $scope.catalogReadAt = "";
+    $scope.toneOf = function (slug) { return M.progressTone($scope.progress[slug]); };
 
     var base = function () { return M.normalizeBase($scope.config.catalogBaseUrl); };
 
@@ -102,6 +105,9 @@
               ? M.findInstalled(row, installed, row.keyName)
               : M.findInstalledConnector(d && d.connectors, installedConnectors);
             row.status = M.statusFor(row.installed, row.version);
+            var view = M.statusView(row.status);
+            row.statusLabel = view.label;
+            row.statusTone = view.tone;
             row.pageUrl = M.itemPageUrl(row.slug);
             row.downloadUrl = d && d.download ? M.downloadUrl(base(), d.download) : "";
             row.canUpdate = row.type === "widget" && row.status === "update-available";
@@ -109,6 +115,8 @@
           });
         })).then(function (done) {
           $scope.rows = done.filter(function (r) { return $scope.config.showNotInstalled || r.installed; });
+          $scope.counts = M.summarize($scope.rows);
+          $scope.catalogReadAt = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
         });
       }).catch(function () {
         $scope.error = "Could not reach the soarshelf catalog or read the box's widgets.";

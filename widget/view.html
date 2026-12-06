@@ -1,41 +1,79 @@
 <!-- VIEW template. Do NOT put data-ng-controller on the root here -- the harness
      (and SOAR after publish) wraps the widget with its own ng-controller. -->
-<script src="soarshelfUpdater-1.0.0/widgetAssets/js/soarshelfModel.js"></script>
-<div class="soarshelf-updater" data-testid="soarshelf-updater-root">
-  <div class="su-toolbar">
-    <h3 data-testid="soarshelf-updater-title">Soarshelf Updates</h3>
-    <button type="button" class="btn btn-default btn-sm" data-testid="su-refresh"
-            ng-click="refresh()" ng-disabled="loading">Refresh</button>
+<script src="soarshelfUpdater-1.0.1/widgetAssets/js/soarshelfModel.js"></script>
+<style>
+.su{--su-bg:#14181f;--su-card:#1d232d;--su-line:#2e3847;--su-text:#e6eaf0;--su-mute:#8b97a8;--su-focus:#4aa3ff;
+  --su-ok:#35c4a6;--su-warn:#ffb454;--su-info:#5fa8ff;--su-draft:#b78cff;--su-err:#ff7b72;
+  color:var(--su-text);background:var(--su-bg);padding:12px;border-radius:6px;font-size:13px}
+.su *{box-sizing:border-box}
+.su-head{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-bottom:8px}
+.su-title{font-size:16px;font-weight:600;margin:0}
+.su-summary{color:var(--su-mute);margin-bottom:8px}
+.su-summary b{color:var(--su-text);font-weight:600}
+.su-table{width:100%;border-collapse:collapse}
+.su-table th{color:var(--su-mute);font-weight:500;text-align:left;border-bottom:1px solid var(--su-line);padding:6px 8px}
+.su-table td{border-bottom:1px solid var(--su-line);padding:6px 8px;vertical-align:middle}
+.su-table a{color:var(--su-info)}
+.su-badge{display:inline-block;border-radius:10px;padding:2px 9px;font-size:12px;border:1px solid currentColor;white-space:nowrap}
+.su-badge.warn{color:var(--su-warn)}.su-badge.ok{color:var(--su-ok)}.su-badge.info{color:var(--su-info)}
+.su-badge.draft{color:var(--su-draft)}.su-badge.muted{color:var(--su-mute)}
+.su-btn{border:1px solid var(--su-focus);background:#2a4266;color:var(--su-text);border-radius:4px;padding:3px 12px;cursor:pointer}
+.su-btn:hover{background:#3a80ea;border-color:#6aa5ff}
+.su-btn:disabled{opacity:.5;cursor:default}
+.su-btn:focus-visible,.su-link:focus-visible{outline:2px solid var(--su-focus);outline-offset:1px}
+.su-btn.ghost{background:var(--su-card);border-color:var(--su-line);color:var(--su-text)}
+.su-btn.ghost:hover{background:#2b3547;border-color:var(--su-focus)}
+.su-muted{color:var(--su-mute)}
+.su-link{color:var(--su-info);text-decoration:none}
+.su-link:hover{text-decoration:underline}
+.su-progress{display:inline-block;margin-left:6px;font-size:12px}
+.su-progress.ok{color:var(--su-ok)}.su-progress.busy{color:var(--su-mute)}.su-progress.error{color:var(--su-err)}
+.su-notice{border-radius:4px;padding:6px 10px;margin-bottom:8px;background:#1f3350}
+.su-notice.warn{background:#3b2f17}
+.su-error{color:var(--su-err);margin-bottom:8px}
+</style>
+<div class="su soarshelf-updater" data-testid="soarshelf-updater-root">
+  <div class="su-head">
+    <h3 class="su-title" data-testid="soarshelf-updater-title">Soarshelf Updates</h3>
+    <button type="button" class="su-btn ghost" data-testid="su-refresh" ng-click="refresh()" ng-disabled="loading">Refresh</button>
   </div>
-  <p class="text-muted" ng-if="loading">Loading...</p>
-  <p class="text-danger" data-testid="su-error" ng-if="error">{{ error }}</p>
-  <p class="text-muted" data-testid="su-empty" ng-if="!loading && !error && rows.length === 0">
+  <div class="su-summary" data-testid="su-summary" ng-if="!loading && !error && rows.length">
+    <b>{{ counts.installed }}</b> installed from soarshelf
+    &middot; <b>{{ counts.updates }}</b> update{{ counts.updates === 1 ? '' : 's' }} available
+    <span ng-if="catalogReadAt">&middot; catalog read {{ catalogReadAt }}</span>
+  </div>
+  <div class="su-notice warn" data-testid="su-byow-notice" ng-if="!loading && !error && !byow && counts.updates">
+    Widget updates need Build Your Own Widget enabled on this FortiSOAR
+    (System Configuration &gt; Advanced Development Features). Until then, download the package from soarshelf.
+  </div>
+  <div class="su-muted" ng-if="loading">Loading...</div>
+  <div class="su-error" data-testid="su-error" ng-if="error">{{ error }}</div>
+  <div class="su-muted" data-testid="su-empty" ng-if="!loading && !error && rows.length === 0">
     Nothing from soarshelf is installed on this FortiSOAR yet.
-  </p>
-  <table class="table table-condensed" ng-if="rows.length" data-testid="su-table">
+  </div>
+  <table class="su-table" ng-if="rows.length" data-testid="su-table">
     <thead>
-      <tr><th>Name</th><th>Type</th><th>Installed</th><th>Latest</th><th>Status</th><th></th></tr>
+      <tr><th>Name</th><th>Type</th><th>Installed</th><th>Latest</th><th>Status</th><th>Action</th></tr>
     </thead>
     <tbody>
       <tr ng-repeat="row in rows" data-testid="su-row">
         <td><a ng-href="{{ row.pageUrl }}" target="_blank" rel="noopener">{{ row.title }}</a></td>
-        <td>{{ row.type }}</td>
+        <td class="su-muted">{{ row.type }}</td>
         <td>{{ row.installed.version || '-' }}</td>
         <td>{{ row.version }}</td>
-        <td data-testid="su-status">{{ row.status }}</td>
+        <td><span class="su-badge {{ row.statusTone }}" data-testid="su-status">{{ row.statusLabel }}</span></td>
         <td>
-          <button type="button" class="btn btn-primary btn-xs" data-testid="su-update"
+          <button type="button" class="su-btn" data-testid="su-update"
                   ng-if="row.canUpdate && byow" ng-click="update(row)">Update</button>
-          <span class="text-muted" data-testid="su-byow-off" ng-if="row.canUpdate && !byow">
-            Widget updates need Build Your Own Widget enabled on this FortiSOAR
-            (System Configuration &gt; Advanced Development Features).
-            <a ng-href="{{ row.downloadUrl }}" target="_blank" rel="noopener" data-testid="su-download">Download from soarshelf</a>
+          <span class="su-muted" data-testid="su-byow-off" ng-if="row.canUpdate && !byow">
+            Needs Build Your Own Widget.
+            <a class="su-link" ng-href="{{ row.downloadUrl }}" target="_blank" rel="noopener" data-testid="su-download">Download from soarshelf</a>
           </span>
-          <span class="text-muted" data-testid="su-connector-update" ng-if="row.type !== 'widget' && row.status === 'update-available'">
+          <span class="su-muted" data-testid="su-connector-update" ng-if="row.type !== 'widget' && row.status === 'update-available'">
             Update in FortiSOAR
-            <a ng-if="row.downloadUrl" ng-href="{{ row.downloadUrl }}" target="_blank" rel="noopener">Download from soarshelf</a>
+            <a class="su-link" ng-if="row.downloadUrl" ng-href="{{ row.downloadUrl }}" target="_blank" rel="noopener">Download from soarshelf</a>
           </span>
-          <span data-testid="su-progress" ng-if="progress[row.slug]">{{ progress[row.slug] }}</span>
+          <span class="su-progress {{ toneOf(row.slug) }}" data-testid="su-progress" ng-if="progress[row.slug]">{{ progress[row.slug] }}</span>
         </td>
       </tr>
     </tbody>

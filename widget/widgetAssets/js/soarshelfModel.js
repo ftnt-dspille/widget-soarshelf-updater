@@ -68,6 +68,37 @@
     return "up-to-date";
   }
 
+  // Badge text and colour tone for a status (the view's .su-badge.<tone>).
+  var STATUS_LABELS = {
+    "not-installed": { label: "Not installed", tone: "muted" },
+    "up-to-date": { label: "Up to date", tone: "ok" },
+    "update-available": { label: "Update available", tone: "warn" },
+    "installed-newer": { label: "Newer than soarshelf", tone: "info" },
+    "draft": { label: "Draft", tone: "draft" }
+  };
+  function statusView(status) {
+    return STATUS_LABELS[status] || { label: String(status || ""), tone: "muted" };
+  }
+
+  // Header counts over the rows the widget shows: how many are installed from
+  // soarshelf, and how many of those have an update available.
+  function summarize(rows) {
+    var installed = (rows || []).filter(function (r) { return !!r.installed; });
+    return {
+      installed: installed.length,
+      updates: installed.filter(function (r) { return r.status === "update-available"; }).length
+    };
+  }
+
+  // Tone of a row's last action message: busy while it runs ("...."), ok on
+  // success, error otherwise.
+  function progressTone(message) {
+    if (!message) return "";
+    if (message === "Updated.") return "ok";
+    if (/\.\.\.$/.test(message)) return "busy";
+    return "error";
+  }
+
   function hexFromBuffer(buf) {
     var bytes = new Uint8Array(buf);
     var out = "";
@@ -177,6 +208,9 @@
     publishManifest: publishManifest,
     isPublished: isPublished,
     findInstalledConnector: findInstalledConnector,
+    statusView: statusView,
+    summarize: summarize,
+    progressTone: progressTone,
     TYPES: TYPES,
     compareVersions: compareVersions,
     itemPageUrl: itemPageUrl,
