@@ -100,8 +100,83 @@
     });
   }
 
+  // Build Your Own Widget is the Advanced Development Settings flag
+  // allowCustomWidget. pyfsr reads it from the named system_settings record
+  // (privateValues.values[0]). Anything unreadable counts as OFF, so the
+  // widget never installs on a box where the flag cannot be confirmed.
+  var BYOW_RECORD_NAME = "Advanced Development Settings";
+  function byowEnabled(resp) {
+    var d = resp && resp.data ? resp.data : resp || {};
+    var members = d["hydra:member"] || d.member || [];
+    var rec = null;
+    for (var i = 0; i < members.length; i++) {
+      if (members[i] && members[i].name === BYOW_RECORD_NAME) { rec = members[i]; break; }
+    }
+    if (!rec) return false;
+    var values = (rec.privateValues && rec.privateValues.values) || [];
+    var entry = values[0] || {};
+    return entry.allowCustomWidget === true;
+  }
+
+  // Where the soarshelf package itself lives, for the explain-and-link view.
+  function downloadUrl(base, download) {
+    if (!download || !download.path) return "";
+    return normalizeBase(base) + download.path;
+  }
+
+  // Content Hub installer route used by pyfsr's JWT upload. $replace=true
+  // matches pyfsr's default (replace an already-staged copy of the same version).
+  function installUrl() {
+    return "/api/3/solutionpacks/install?$type=widget&$replace=true";
+  }
+
+  // pyfsr publish(): take the development-workspace manifest, drop `tree`,
+  // and PUT it back with the publish flags. `devResp` is the GET body of
+  // /api/3/widgets/development/<uuid> (a bare record or a hydra member list).
+  function publishManifest(devResp, uuid, nowSec) {
+    var members = devResp && (devResp["hydra:member"] || devResp.member);
+    var rec = members && members.length ? members[0] : devResp || {};
+    var m = {};
+    Object.keys(rec).forEach(function (k) { if (k !== "tree") m[k] = rec[k]; });
+    m["@id"] = "/api/3/widgets/" + uuid;
+    m.draft = false;
+    m.installed = true;
+    m.enablePublish = false;
+    m.replace = true;
+    m.replaceVersions = [];
+    m.publishedDate = nowSec;
+    return m;
+  }
+
+  // A catalog connector item lists the connector names it installs (connectors[]).
+  // Match any of them against the box's connector records {name, version} and
+  // take the highest installed version. Connectors are shown, never installed
+  // by this widget (the update is a download link plus Update in FortiSOAR).
+  function findInstalledConnector(names, installedConnectors) {
+    if (!names || !names.length) return null;
+    var hits = (installedConnectors || []).filter(function (r) { return names.indexOf(r.name) !== -1; });
+    if (!hits.length) return null;
+    return hits.reduce(function (best, r) {
+      return compareVersions(r.version, best.version) > 0 ? r : best;
+    });
+  }
+
+  // True when the box lists the given name+version as live (installed, not a draft).
+  function isPublished(installedList, name, version) {
+    return (installedList || []).some(function (r) {
+      return r.name === name && r.version === version && !r.draft;
+    });
+  }
+
   var api = {
     DEFAULT_CATALOG_BASE: DEFAULT_CATALOG_BASE,
+    BYOW_RECORD_NAME: BYOW_RECORD_NAME,
+    byowEnabled: byowEnabled,
+    downloadUrl: downloadUrl,
+    installUrl: installUrl,
+    publishManifest: publishManifest,
+    isPublished: isPublished,
+    findInstalledConnector: findInstalledConnector,
     TYPES: TYPES,
     compareVersions: compareVersions,
     itemPageUrl: itemPageUrl,

@@ -79,3 +79,74 @@ describe("base url", () => {
     expect(m.normalizeBase("https://c.example/")).toBe("https://c.example");
   });
 });
+
+describe("connector matching", () => {
+  const box = [
+    { name: "fortinet-fortiflex", version: "1.0.0" },
+    { name: "fortinet-fortiflex", version: "1.1.0" },
+    { name: "smtp", version: "2.6.0" },
+  ];
+  test("matches any catalog connectors[] name and takes the highest installed version", () => {
+    expect(m.findInstalledConnector(["fortinet-fortiflex"], box)).toEqual({ name: "fortinet-fortiflex", version: "1.1.0" });
+  });
+  test("no match when the catalog names are not on the box, or the list is empty", () => {
+    expect(m.findInstalledConnector(["fortinet-socaas"], box)).toBeNull();
+    expect(m.findInstalledConnector([], box)).toBeNull();
+    expect(m.findInstalledConnector(undefined, box)).toBeNull();
+    expect(m.findInstalledConnector(["smtp"], [])).toBeNull();
+  });
+});
+
+describe("Build Your Own Widget read", () => {
+  const settings = (entry) => ({
+    "hydra:member": [
+      { name: "Other", privateValues: { values: [{ allowCustomWidget: true }] } },
+      { name: "Advanced Development Settings", privateValues: { values: [entry] } },
+    ],
+  });
+  test("on only when allowCustomWidget is true on the Advanced Development Settings record", () => {
+    expect(m.byowEnabled(settings({ allowCustomWidget: true, allowCustomConnector: false }))).toBe(true);
+    expect(m.byowEnabled(settings({ allowCustomWidget: false, allowCustomConnector: true }))).toBe(false);
+  });
+  test("a truthy-but-not-true value does not count as on", () => {
+    expect(m.byowEnabled(settings({ allowCustomWidget: "true" }))).toBe(false);
+  });
+  test("off when the record is missing, unreadable, or the response is empty", () => {
+    expect(m.byowEnabled({ "hydra:member": [{ name: "Other" }] })).toBe(false);
+    expect(m.byowEnabled({ data: {} })).toBe(false);
+    expect(m.byowEnabled(null)).toBe(false);
+  });
+  test("accepts an axios-style response wrapping the members", () => {
+    expect(m.byowEnabled({ data: settings({ allowCustomWidget: true }) })).toBe(true);
+  });
+});
+
+describe("install route and publish manifest", () => {
+  test("the installer URL is the pyfsr JWT upload with $replace=true", () => {
+    expect(m.installUrl()).toBe("/api/3/solutionpacks/install?$type=widget&$replace=true");
+  });
+  test("publish manifest drops tree and sets the live flags, keeping the rest of the record", () => {
+    const dev = { "@id": "/api/3/widgets/old", name: "ztpTemplateMap", version: "1.0.1", draft: true, installed: false, tree: [1, 2] };
+    const out = m.publishManifest(dev, "abc", 1700000000);
+    expect(out.tree).toBeUndefined();
+    expect(out["@id"]).toBe("/api/3/widgets/abc");
+    expect(out).toMatchObject({ name: "ztpTemplateMap", version: "1.0.1", draft: false, installed: true, enablePublish: false, replace: true, replaceVersions: [], publishedDate: 1700000000 });
+  });
+  test("publish manifest accepts a hydra member list", () => {
+    const out = m.publishManifest({ "hydra:member": [{ name: "x", version: "2.0.0", draft: true }] }, "u", 1);
+    expect(out).toMatchObject({ name: "x", version: "2.0.0", draft: false });
+  });
+  test("isPublished needs the exact name+version live, not a draft", () => {
+    const list = [
+      { name: "ztpTemplateMap", version: "1.0.1", draft: true },
+      { name: "ztpTemplateMap", version: "1.0.0", draft: false },
+    ];
+    expect(m.isPublished(list, "ztpTemplateMap", "1.0.1")).toBe(false);
+    expect(m.isPublished([{ name: "ztpTemplateMap", version: "1.0.1", draft: false }], "ztpTemplateMap", "1.0.1")).toBe(true);
+    expect(m.isPublished(list, "ztpTemplateMap", "1.0.2")).toBe(false);
+  });
+  test("download URL is the catalog base plus the package path", () => {
+    expect(m.downloadUrl("https://soarshelf.pages.dev/", { path: "/downloads/a.tgz" })).toBe("https://soarshelf.pages.dev/downloads/a.tgz");
+    expect(m.downloadUrl("https://soarshelf.pages.dev", null)).toBe("");
+  });
+});

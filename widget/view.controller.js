@@ -6,15 +6,19 @@
 // VIEW controller for Soarshelf Updates. Lists the soarshelf items this box
 // has installed, with status, and updates a widget in one click: fetch the
 // package from soarshelf, verify its sha256 against the catalog, then install
-// it. The pure logic lives in widgetAssets/js/soarshelfModel.js.
+// it the way pyfsr does (upload to the solution-pack installer, publish the
+// development manifest, confirm the live record). Installing needs Build Your
+// Own Widget (allowCustomWidget) on the box; with it off the row shows an
+// explanation and the soarshelf download link instead. The pure logic lives in
+// widgetAssets/js/soarshelfModel.js.
 (function () {
   angular
     .module("cybersponse")
     .controller("soarshelfUpdater100DevCtrl", soarshelfUpdater100DevCtrl);
 
-  soarshelfUpdater100DevCtrl.$inject = ["$scope", "$http", "$q", "config"];
+  soarshelfUpdater100DevCtrl.$inject = ["$scope", "$http", "$q", "$timeout", "config"];
 
-  function soarshelfUpdater100DevCtrl($scope, $http, $q, config) {
+  function soarshelfUpdater100DevCtrl($scope, $http, $q, $timeout, config) {
     var M = (typeof window !== "undefined" && window.soarshelfModel) || {};
     var defaults = { catalogBaseUrl: M.DEFAULT_CATALOG_BASE, types: ["widget", "connector"], showNotInstalled: false };
     $scope.config = angular.extend({}, defaults, config || {});
@@ -22,6 +26,9 @@
     $scope.loading = false;
     $scope.error = "";
     $scope.progress = {};
+    // Build Your Own Widget state of this box. Stays false until it is read
+    // as on; any failure to read it leaves the widget in explain-and-link mode.
+    $scope.byow = false;
 
     var base = function () { return M.normalizeBase($scope.config.catalogBaseUrl); };
 
@@ -40,9 +47,38 @@
       });
     }
 
+    // The box's installed connectors {name, version}, walked page by page as
+    // pyfsr's list_configured does. A failed page keeps what was read so far.
+    function loadInstalledConnectors(page, acc) {
+      page = page || 1;
+      acc = acc || [];
+      return $http.get("/api/integration/connectors/?page=" + page + "&page_size=100").then(function (resp) {
+        var d = resp.data || {};
+        var data = d.data || [];
+        data.forEach(function (c) { acc.push({ name: c.name, version: c.version }); });
+        if (d.nextPage && data.length) return loadInstalledConnectors(d.nextPage, acc);
+        return acc;
+      }).catch(function () { return acc; });
+    }
+
+    function loadByow() {
+      return $http.get("/api/3/system_settings?$relationships=true")
+        .then(function (resp) { return M.byowEnabled(resp); })
+        .catch(function () { return false; });
+    }
+
+    // The soarshelf catalog is a public, cross-origin site. It is read with the
+    // native fetch, never $http: the app's $http interceptor adds the box's
+    // Authorization header, and that makes the cross-origin request fail CORS.
+    function getCatalogJson(url) {
+      return fetch(url, { credentials: "omit", headers: { Accept: "application/json" } }).then(function (res) {
+        if (!res.ok) throw new Error("catalog HTTP " + res.status);
+        return res.json();
+      });
+    }
+
     function loadDetail(slug) {
-      return $http.get(base() + "/data/items/" + encodeURIComponent(slug) + ".json", { withCredentials: false })
-        .then(function (r) { return r.data; })
+      return getCatalogJson(base() + "/data/items/" + encodeURIComponent(slug) + ".json")
         .catch(function () { return null; });
     }
 
@@ -50,18 +86,24 @@
       $scope.loading = true;
       $scope.error = "";
       return $q.all([
-        $http.get(base() + "/data/index.json").then(function (r) { return r.data; }),
-        loadInstalledWidgets()
-      ]).then(function (both) {
-        var index = both[0], installed = both[1];
+        getCatalogJson(base() + "/data/index.json"),
+        loadInstalledWidgets(),
+        loadInstalledConnectors(),
+        loadByow()
+      ]).then(function (all) {
+        var index = all[0], installed = all[1], installedConnectors = all[2];
+        $scope.byow = all[3] === true;
         var rows = M.catalogRows(index, $scope.config.types);
         return $q.all(rows.map(function (row) {
           return loadDetail(row.slug).then(function (d) {
             row.detail = d;
             row.keyName = row.type === "widget" && d && d.widget ? d.widget.name : null;
-            row.installed = M.findInstalled(row, installed, row.keyName);
+            row.installed = row.type === "widget"
+              ? M.findInstalled(row, installed, row.keyName)
+              : M.findInstalledConnector(d && d.connectors, installedConnectors);
             row.status = M.statusFor(row.installed, row.version);
             row.pageUrl = M.itemPageUrl(row.slug);
+            row.downloadUrl = d && d.download ? M.downloadUrl(base(), d.download) : "";
             row.canUpdate = row.type === "widget" && row.status === "update-available";
             return row;
           });
@@ -75,13 +117,18 @@
       });
     };
 
-    // One-click update for a widget: download, verify sha256, install.
-    // installWidget is injected by the install step (see installPackage below).
+    // One-click update for a widget: refuse unless BYOW is on, download from
+    // soarshelf, verify sha256 against the catalog, then install. Nothing is
+    // sent to the box before the checksum passes.
     $scope.update = function (row) {
       if (!row || !row.canUpdate || !row.detail || !row.detail.download) return;
+      if (!$scope.byow) {
+        $scope.progress[row.slug] = "Build Your Own Widget is off on this FortiSOAR. Nothing was installed.";
+        return;
+      }
       var dl = row.detail.download;
       $scope.progress[row.slug] = "Downloading " + dl.filename + " from soarshelf...";
-      return fetch(base() + dl.path, { credentials: "omit" })
+      return fetch(M.downloadUrl(base(), dl), { credentials: "omit" })
         .then(function (res) {
           if (!res.ok) throw new Error("Download failed (HTTP " + res.status + ").");
           return res.arrayBuffer();
@@ -92,7 +139,7 @@
         })
         .then(function (buf) {
           $scope.progress[row.slug] = "Installing " + dl.filename + " on FortiSOAR...";
-          return installPackage(buf, dl.filename);
+          return installWidget(buf, dl.filename, row.keyName, row.version);
         })
         .then(function () {
           $scope.progress[row.slug] = "Installed. Refreshing...";
@@ -107,18 +154,37 @@
         });
     };
 
-    // Install a verified package through the same call the Content Hub upload
-    // makes: POST solutionpacks/install?$type=widget&$replace=<bool> with the
-    // .tgz as multipart field "file" (found in the app's own bundle, the
-    // Content Hub upload service). The Upload Widget entry is gated by the
-    // BYOW acknowledgement (allowCustomWidget). The publish step and the live
-    // result (installed, not draft) are NOT yet verified on a box.
-    function installPackage(buf, filename) {
+    // Install a verified package the way pyfsr's JWT path does
+    // (pyfsr api/widgets.py upload + publish):
+    //   1. POST solutionpacks/install?$type=widget&$replace=true, multipart
+    //      "file" as application/gzip (the Content Hub upload). Lands as a draft.
+    //   2. GET widgets/development/<uuid>, then PUT widgets/<uuid> with that
+    //      manifest minus `tree` plus the publish flags (the Publish button).
+    //   3. Poll the box until name+version is live (installed, not a draft).
+    function installWidget(buf, filename, name, version) {
+      if (!$scope.byow) return $q.reject(new Error("Build Your Own Widget is off. Nothing was installed."));
       var fd = new FormData();
-      fd.append("file", new Blob([buf], { type: "application/octet-stream" }), filename);
-      var url = "/api/3/solutionpacks/install?$type=widget&$replace=" + (!!$scope.config.replaceExisting);
-      return $http.post(url, fd, { headers: { "Content-Type": undefined } })
-        .then(function (r) { return r.data; });
+      fd.append("file", new Blob([buf], { type: "application/gzip" }), filename);
+      return $http.post(M.installUrl(), fd, { headers: { "Content-Type": undefined } })
+        .then(function (r) {
+          var uuid = r.data && r.data.uuid;
+          if (!uuid) throw new Error("The box did not return the uploaded widget's uuid.");
+          return $http.get("/api/3/widgets/development/" + encodeURIComponent(uuid)).then(function (dev) {
+            var manifest = M.publishManifest(dev.data, uuid, Math.floor(Date.now() / 1000));
+            return $http.put("/api/3/widgets/" + encodeURIComponent(uuid), manifest);
+          });
+        })
+        .then(function () { return waitForLive(name, version, 0); });
+    }
+
+    function waitForLive(name, version, tries) {
+      return loadInstalledWidgets().then(function (list) {
+        if (M.isPublished(list, name, version)) {
+          return true;
+        }
+        if (tries >= 10) throw new Error("The widget was uploaded but is not live yet. Check Content Hub.");
+        return $timeout(function () {}, 1000).then(function () { return waitForLive(name, version, tries + 1); });
+      });
     }
 
     $scope.refresh();

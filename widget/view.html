@@ -25,9 +25,15 @@
         <td data-testid="su-status">{{ row.status }}</td>
         <td>
           <button type="button" class="btn btn-primary btn-xs" data-testid="su-update"
-                  ng-if="row.canUpdate" ng-click="update(row)">Update</button>
-          <span class="text-muted" ng-if="row.type !== 'widget' && row.status === 'update-available'">
+                  ng-if="row.canUpdate && byow" ng-click="update(row)">Update</button>
+          <span class="text-muted" data-testid="su-byow-off" ng-if="row.canUpdate && !byow">
+            Widget updates need Build Your Own Widget enabled on this FortiSOAR
+            (System Configuration &gt; Advanced Development Features).
+            <a ng-href="{{ row.downloadUrl }}" target="_blank" rel="noopener" data-testid="su-download">Download from soarshelf</a>
+          </span>
+          <span class="text-muted" data-testid="su-connector-update" ng-if="row.type !== 'widget' && row.status === 'update-available'">
             Update in FortiSOAR
+            <a ng-if="row.downloadUrl" ng-href="{{ row.downloadUrl }}" target="_blank" rel="noopener">Download from soarshelf</a>
           </span>
           <span data-testid="su-progress" ng-if="progress[row.slug]">{{ progress[row.slug] }}</span>
         </td>
