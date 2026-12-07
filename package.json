@@ -1,0 +1,16 @@
+{
+  "name": "widget-soarshelf-updater",
+  "private": true,
+  "version": "0.0.0",
+  "description": "FortiSOAR Soarshelf Updates widget: install and update soarshelf widgets and connectors",
+  "license": "MIT",
+  "scripts": {
+    "test": "jest --config jest.config.js"
+  },
+  "devDependencies": {
+    "angular": "^1.8.3",
+    "angular-mocks": "^1.8.3",
+    "jest": "^29.7.0",
+    "jest-environment-jsdom": "^29.7.0"
+  }
+}

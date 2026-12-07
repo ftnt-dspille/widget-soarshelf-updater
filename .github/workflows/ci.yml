@@ -1,0 +1,20 @@
+name: ci
+
+# Unit tests for the widget's pure model and controllers. The check-run name
+# "test" is what .github/required-checks gates on before a promote.
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install
+        run: npm install --no-audit --no-fund
+      - name: Test
+        run: npm test
