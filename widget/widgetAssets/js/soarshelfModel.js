@@ -94,7 +94,7 @@
   // success, error otherwise.
   function progressTone(message) {
     if (!message) return "";
-    if (message === "Updated.") return "ok";
+    if (message === "Updated." || /^Installed\b.*[^.][.]$/.test(message) && !/\.\.\.$/.test(message)) return "ok";
     // A connector update: "Updated to 2.0.4. Configurations kept: 2." (or "No configurations to keep.").
     // "Updated to 2.0.4, but 1 configuration(s) are missing: ..." stays an error.
     if (/^Updated to [^,]+\. (Configurations kept: \d+|No configurations to keep)\.$/.test(message)) return "ok";
@@ -162,14 +162,25 @@
     return (rec.values[0] || {}).allowCustomWidget === true;
   }
 
+  // Custom connectors (allowCustomConnector, same record): connector installs and
+  // updates need it, as widget installs need Build Your Own Widget. Unreadable = off.
+  function customConnectorsEnabled(resp) {
+    var rec = byowRecord(resp);
+    if (!rec) return false;
+    return (rec.values[0] || {}).allowCustomConnector === true;
+  }
+
   // PUT body that turns Build Your Own Widget on. Same shape pyfsr's
   // set_development_mode(widgets=True) sends: the whole values list as read,
   // with only allowCustomWidget changed, so the connector and agent flags keep their values.
-  function byowEnableBody(rec) {
+  // keys: the flags to turn on (default: only allowCustomWidget); every other value is kept as read.
+  function byowEnableBody(rec, keys) {
     var values = (rec && rec.values) || [];
     var out = values.map(function (v) { return Object.assign({}, v); });
     if (!out.length) out.push({});
-    out[0] = Object.assign({}, out[0], { allowCustomWidget: true });
+    var on = {};
+    (keys && keys.length ? keys : ["allowCustomWidget"]).forEach(function (k) { on[k] = true; });
+    out[0] = Object.assign({}, out[0], on);
     return { privateValues: { values: out } };
   }
 
@@ -231,8 +242,21 @@
   // Content Hub installer route for a connector package (pyfsr install_from_file
   // with replace=True over JWT). $replace=true re-installs the same name over the
   // installed connector; the box keeps its configurations (probed on the lab box).
-  function connectorInstallUrl() {
-    return "/api/3/solutionpacks/install?$type=connector&$replace=true";
+  // A new install (nothing of that name on the box) sends $replace=false, so it can never remove anything.
+  function connectorInstallUrl(fresh) {
+    return "/api/3/solutionpacks/install?$type=connector&$replace=" + (fresh ? "false" : "true");
+  }
+
+  // Why installing a soarshelf item that is not on the box must be refused, or null when it may run.
+  function installRefusal(row) {
+    if (!row || row.installed) return "Already installed on this FortiSOAR. Nothing was changed.";
+    var d = row.detail || {};
+    var dl = d.download;
+    if (!dl || !dl.path || !dl.sha256) return "soarshelf has no verified package for this item. Nothing was changed.";
+    if (row.type === "widget" && !(d.widget && d.widget.name)) return "The catalog does not name this widget. Nothing was changed.";
+    if (row.type === "connector" && !(d.connectors && d.connectors.length)) return "The catalog does not name this connector. Nothing was changed.";
+    if (row.type !== "widget" && row.type !== "connector") return "Only widgets and connectors can be installed from here.";
+    return null;
   }
 
   // Configurations of one installed connector: GET /api/integration/configuration/
@@ -299,6 +323,8 @@
     connectorConfigsUrl: connectorConfigsUrl,
     configRows: configRows,
     connectorUpdateRefusal: connectorUpdateRefusal,
+    installRefusal: installRefusal,
+    customConnectorsEnabled: customConnectorsEnabled,
     configsKept: configsKept,
     statusView: statusView,
     summarize: summarize,

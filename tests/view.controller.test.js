@@ -15,7 +15,7 @@ angular.module("cybersponse", []); // eslint-disable-line no-undef
 global.window.soarshelfModel = require("../widget/widgetAssets/js/soarshelfModel.js");
 require("../widget/view.controller.js");
 
-const CTRL = "soarshelfUpdater103DevCtrl";
+const CTRL = "soarshelfUpdater104DevCtrl";
 const ngModule = window.angular.mock.module; // eslint-disable-line no-undef
 const ngInject = window.angular.mock.inject; // eslint-disable-line no-undef
 
@@ -446,5 +446,62 @@ describe("soarshelfUpdater view controller", () => {
     const ok = await settle($scope.enableByow(), $httpBackend, $timeout);
     expect(ok).toBe(true);
     expect(state.calls.settingsPuts).toHaveLength(0);
+  });
+
+  test("a connector that is not installed gets Install; it uploads with $replace=false and reports the next step", async () => {
+    const { $scope, $httpBackend, $timeout, state } = setup({
+      installed: [], byow: true, connectors: [], connectorsAfter: FLEX_NEW, extraDetail: FLEX_DETAIL,
+    });
+    await ready($httpBackend);
+    $scope.toggleAvailable();
+    const flex = $scope.rows.find((r) => r.slug === "fortinet-fortiflex");
+    expect(flex.status).toBe("not-installed");
+    expect(flex.canInstall).toBe(true);
+    await withSubtle(() => settle($scope.installConnector(flex), $httpBackend, $timeout));
+    expect(state.calls.posts).toHaveLength(1);
+    expect(state.calls.posts[0].url).toBe("/api/3/solutionpacks/install?$type=connector&$replace=false");
+    expect($scope.progress["fortinet-fortiflex"]).toBe("Installed 1.1.0. Add a configuration in Connectors.");
+    expect($scope.toneOf("fortinet-fortiflex")).toBe("ok");
+  });
+
+  test("with custom connectors off, connector Install and Update send nothing", async () => {
+    const { $scope, $httpBackend, $timeout, state } = setup({
+      installed: [], byow: true, connectors: [], extraDetail: FLEX_DETAIL, devFlags: { allowCustomConnector: false },
+    });
+    await ready($httpBackend);
+    expect($scope.customConnectors).toBe(false);
+    $scope.toggleAvailable();
+    const flex = $scope.rows.find((r) => r.slug === "fortinet-fortiflex");
+    await withSubtle(() => settle($scope.installConnector(flex), $httpBackend, $timeout));
+    expect(state.calls.posts).toHaveLength(0);
+    expect(state.calls.downloads).toHaveLength(0);
+    expect($scope.progress["fortinet-fortiflex"]).toMatch(/Custom connectors are off/);
+  });
+
+  test("Enable turns on both flags in one write when both are off, keeping the agent flag", async () => {
+    const { $scope, $httpBackend, $timeout, state } = setup({
+      installed: OLD, byow: false, devFlags: { allowCustomConnector: false },
+    });
+    await ready($httpBackend);
+    await settle($scope.enableByow(), $httpBackend, $timeout);
+    expect(state.calls.settingsPuts).toHaveLength(1);
+    const entry = state.calls.settingsPuts[0].data.privateValues.values[0];
+    expect(entry.allowCustomWidget).toBe(true);
+    expect(entry.allowCustomConnector).toBe(true);
+    expect(entry.allow_ai_agent).toBe(true);
+    expect($scope.byow).toBe(true);
+    expect($scope.customConnectors).toBe(true);
+  });
+
+  test("a widget that is not installed gets Install (Build Your Own Widget on) and reports Installed", async () => {
+    const { $scope, $httpBackend, $timeout, state } = setup({ installed: [], byow: true });
+    await ready($httpBackend);
+    $scope.toggleAvailable();
+    const ztp = $scope.rows.find((r) => r.slug === "ztpf-template-map");
+    expect(ztp.canInstall).toBe(true);
+    await withSubtle(() => settle($scope.update(ztp), $httpBackend, $timeout));
+    expect(state.calls.posts).toHaveLength(1);
+    expect($scope.progress["ztpf-template-map"]).toMatch(/^Installed\./);
+    expect($scope.toneOf("ztpf-template-map")).toBe("ok");
   });
 });

@@ -15,11 +15,11 @@
 (function () {
   angular
     .module("cybersponse")
-    .controller("soarshelfUpdater103DevCtrl", soarshelfUpdater103DevCtrl);
+    .controller("soarshelfUpdater104DevCtrl", soarshelfUpdater104DevCtrl);
 
-  soarshelfUpdater103DevCtrl.$inject = ["$scope", "$http", "$q", "$timeout", "config"];
+  soarshelfUpdater104DevCtrl.$inject = ["$scope", "$http", "$q", "$timeout", "config"];
 
-  function soarshelfUpdater103DevCtrl($scope, $http, $q, $timeout, config) {
+  function soarshelfUpdater104DevCtrl($scope, $http, $q, $timeout, config) {
     var M = (typeof window !== "undefined" && window.soarshelfModel) || {};
     var defaults = { catalogBaseUrl: M.DEFAULT_CATALOG_BASE, types: ["widget", "connector"], showNotInstalled: false };
     $scope.config = angular.extend({}, defaults, config || {});
@@ -79,8 +79,10 @@
     // counts as off.
     function loadByow() {
       return $http.get("/api/3/system_settings?$relationships=true")
-        .then(function (resp) { return { on: M.byowEnabled(resp), record: M.byowRecord(resp) }; })
-        .catch(function () { return { on: false, record: null }; });
+        .then(function (resp) {
+          return { on: M.byowEnabled(resp), connectors: M.customConnectorsEnabled(resp), record: M.byowRecord(resp) };
+        })
+        .catch(function () { return { on: false, connectors: false, record: null }; });
     }
 
     // Build Your Own Widget, switched on from the widget after a confirm. Same
@@ -93,21 +95,28 @@
     $scope.byowError = "";
     $scope.askEnableByow = function () { $scope.byowConfirming = true; $scope.byowError = ""; };
     $scope.cancelEnableByow = function () { $scope.byowConfirming = false; $scope.byowError = ""; };
+    // Turns on whichever of Build Your Own Widget and custom connectors is off, in one write.
     $scope.enableByow = function () {
-      if ($scope.byow || $scope.byowBusy) return $q.when(true);
+      if (($scope.byow && $scope.customConnectors) || $scope.byowBusy) return $q.when(true);
       $scope.byowBusy = true;
       $scope.byowError = "";
       return loadByow().then(function (st) {
-        if (st.on) return st;
+        var keys = [];
+        if (!st.on) keys.push("allowCustomWidget");
+        if (!st.connectors) keys.push("allowCustomConnector");
+        if (!keys.length) return st;
         if (!st.record || !st.record.uuid) {
           throw { message: "The box has no Advanced Development Settings record to change." };
         }
         return $http.put("/api/3/system_settings/" + encodeURIComponent(st.record.uuid),
-          M.byowEnableBody(st.record), { params: { "$relationships": "true" } })
+          M.byowEnableBody(st.record, keys), { params: { "$relationships": "true" } })
           .then(function () { return loadByow(); });
       }).then(function (st) {
-        if (!st.on) throw { message: "The box did not confirm Build Your Own Widget as on after the change." };
+        if (!st.on || !st.connectors) {
+          throw { message: "The box did not confirm " + (!st.on ? "Build Your Own Widget" : "custom connectors") + " as on after the change." };
+        }
         $scope.byow = true;
+        $scope.customConnectors = true;
         $scope.byowConfirming = false;
         return $scope.refresh().then(function () { return true; });
       }).catch(function (err) {
@@ -133,6 +142,18 @@
         .catch(function () { return null; });
     }
 
+    // Not-installed items are hidden unless the settings or the "Show available" toggle ask for them.
+    $scope.showAvailable = $scope.config.showNotInstalled === true;
+    function applyFilter() {
+      $scope.rows = ($scope.allRows || []).filter(function (r) { return $scope.showAvailable || r.installed; });
+      $scope.counts = M.summarize($scope.rows);
+      $scope.availableCount = ($scope.allRows || []).filter(function (r) { return !r.installed; }).length;
+    }
+    $scope.toggleAvailable = function () {
+      $scope.showAvailable = !$scope.showAvailable;
+      applyFilter();
+    };
+
     $scope.refresh = function () {
       $scope.loading = true;
       $scope.error = "";
@@ -146,6 +167,7 @@
         var installedConnectors = connectorRead.list;
         $scope.connectorsOk = connectorRead.ok === true;
         $scope.byow = all[3].on === true;
+        $scope.customConnectors = all[3].connectors === true;
         var rows = M.catalogRows(index, $scope.config.types);
         return $q.all(rows.map(function (row) {
           return loadDetail(row.slug).then(function (d) {
@@ -163,11 +185,12 @@
             row.canUpdate = row.type === "widget" && row.status === "update-available";
             row.canUpdateConnector = row.type === "connector" && row.status === "update-available"
               && !M.connectorUpdateRefusal(row, row.installed);
+            row.canInstall = row.status === "not-installed" && !M.installRefusal(row);
             return row;
           });
         })).then(function (done) {
-          $scope.rows = done.filter(function (r) { return $scope.config.showNotInstalled || r.installed; });
-          $scope.counts = M.summarize($scope.rows);
+          $scope.allRows = done;
+          applyFilter();
           $scope.catalogReadAt = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
         });
       }).catch(function () {
@@ -181,7 +204,8 @@
     // soarshelf, verify sha256 against the catalog, then install. Nothing is
     // sent to the box before the checksum passes.
     $scope.update = function (row) {
-      if (!row || !row.canUpdate || !row.detail || !row.detail.download) return;
+      if (!row || !(row.canUpdate || (row.canInstall && row.type === "widget")) || !row.detail || !row.detail.download) return;
+      var fresh = !row.installed;
       if (!$scope.byow) {
         $scope.progress[row.slug] = "Build Your Own Widget is off on this FortiSOAR. Nothing was installed.";
         return;
@@ -205,12 +229,14 @@
           $scope.progress[row.slug] = "Installed. Refreshing...";
           return $scope.refresh();
         })
-        .then(function () { $scope.progress[row.slug] = "Updated."; })
+        .then(function () {
+          $scope.progress[row.slug] = fresh ? "Installed. Add it to a dashboard or view from the widget library." : "Updated.";
+        })
         .catch(function (err) {
           var forbidden = err && err.status === 403;
           $scope.progress[row.slug] = forbidden
             ? "Your account lacks permission to install widgets on this FortiSOAR."
-            : (err && err.message) || "Update failed.";
+            : (err && err.message) || (fresh ? "Install failed." : "Update failed.");
         });
     };
 
@@ -222,6 +248,10 @@
     // reported with its name, never silently.
     $scope.updateConnector = function (row) {
       if (!row || !row.canUpdateConnector) return;
+      if (!$scope.customConnectors) {
+        $scope.progress[row.slug] = "Custom connectors are off on this FortiSOAR. Nothing was changed.";
+        return;
+      }
       var installedRec = row.installed;
       var refusal = M.connectorUpdateRefusal(row, installedRec);
       if (refusal) { $scope.progress[row.slug] = refusal; return; }
@@ -271,11 +301,50 @@
         });
     };
 
+    // Install a connector that is not on the box yet: verified download, a
+    // non-replacing upload, then wait until the box lists it.
+    $scope.installConnector = function (row) {
+      if (!row || !row.canInstall || row.type !== "connector") return;
+      if (!$scope.customConnectors) {
+        $scope.progress[row.slug] = "Custom connectors are off on this FortiSOAR. Nothing was installed.";
+        return;
+      }
+      var refusal = M.installRefusal(row);
+      if (refusal) { $scope.progress[row.slug] = refusal; return; }
+      var dl = row.detail.download;
+      var name = row.detail.connectors[0];
+      $scope.progress[row.slug] = "Downloading " + dl.filename + " from soarshelf...";
+      return fetch(M.downloadUrl(base(), dl), { credentials: "omit" })
+        .then(function (res) {
+          if (!res.ok) throw new Error("Download failed (HTTP " + res.status + "). Nothing was changed.");
+          return res.arrayBuffer();
+        })
+        .then(function (buf) {
+          $scope.progress[row.slug] = "Checking sha256 against the catalog...";
+          return M.verifySha256(buf, dl.sha256, window.crypto.subtle);
+        })
+        .then(function (buf) {
+          $scope.progress[row.slug] = "Installing " + dl.filename + " on FortiSOAR...";
+          return installConnector(buf, dl.filename, true);
+        })
+        .then(function () { return waitForConnector(name, row.version, 0); })
+        .then(function () { return $scope.refresh(); })
+        .then(function () {
+          $scope.progress[row.slug] = "Installed " + row.version + ". Add a configuration in Connectors.";
+        })
+        .catch(function (err) {
+          var forbidden = err && err.status === 403;
+          $scope.progress[row.slug] = forbidden
+            ? "Your account lacks permission to install connectors on this FortiSOAR."
+            : (err && err.message) || "Install failed.";
+        });
+    };
+
     // Upload a verified connector package the way the Content Hub does.
-    function installConnector(buf, filename) {
+    function installConnector(buf, filename, fresh) {
       var fd = new FormData();
       fd.append("file", new Blob([buf], { type: "application/gzip" }), filename);
-      return $http.post(M.connectorInstallUrl(), fd, { headers: { "Content-Type": undefined } });
+      return $http.post(M.connectorInstallUrl(fresh === true), fd, { headers: { "Content-Type": undefined } });
     }
 
     // Poll the box's connector list until name+version is installed; returns its record (with id).
