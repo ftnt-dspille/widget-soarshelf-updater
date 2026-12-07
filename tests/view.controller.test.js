@@ -80,7 +80,7 @@ function setup(opts) {
     $httpBackend = _$httpBackend_;
     $timeout = _$timeout_;
     $httpBackend.whenGET(/\/api\/3\/system_settings/).respond(settingsFor(!!opts.byow));
-    $httpBackend.whenGET(/\/api\/integration\/connectors\//).respond(() => [200, { status: "OK", totalItems: (opts.connectors || []).length, nextPage: null, data: opts.connectors || [] }]);
+    $httpBackend.whenGET(/\/api\/integration\/connectors\//).respond(() => (opts.connectorsFail ? [500, { error: "down" }] : [200, { status: "OK", totalItems: (opts.connectors || []).length, nextPage: null, data: opts.connectors || [] }]));
     $httpBackend.whenGET(/\/api\/3\/widgets\/development\//).respond((method, url) => {
       state.calls.devGets.push(url);
       return [200, { "@id": "/api/3/widgets/" + NEW_UUID, name: "ztpTemplateMap", version: "1.0.1", draft: true, installed: false, tree: [{ x: 1 }] }];
@@ -168,6 +168,17 @@ describe("soarshelfUpdater view controller", () => {
     expect($scope.counts.updates).toBe(0);
     const after = $scope.rows.find((r) => r.slug === "ztpf-template-map");
     expect(after.statusLabel).toBe("Up to date");
+  });
+
+  test("a connector read that keeps failing is reported, not shown as an empty connector list", async () => {
+    const { $scope, $httpBackend, $timeout } = setup({ installed: OLD, byow: true, connectorsFail: true });
+    await ready($httpBackend);
+    for (let i = 0; i < 3; i++) {
+      try { $timeout.flush(1000); } catch (e) { /* no retry pending */ }
+      await ready($httpBackend);
+    }
+    expect($scope.connectorsOk).toBe(false);
+    expect($scope.rows.some((r) => r.type === "connector")).toBe(false);
   });
 
   test("reads the catalog with native fetch and no Authorization header", async () => {

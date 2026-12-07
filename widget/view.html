@@ -46,6 +46,9 @@
     Widget updates need Build Your Own Widget enabled on this FortiSOAR
     (System Configuration &gt; Advanced Development Features). Until then, download the package from soarshelf.
   </div>
+  <div class="su-notice warn" data-testid="su-connectors-unknown" ng-if="!loading && !connectorsOk">
+    The box did not answer for its connectors, so connector rows may be missing. Press Refresh.
+  </div>
   <div class="su-muted" ng-if="loading">Loading...</div>
   <div class="su-error" data-testid="su-error" ng-if="error">{{ error }}</div>
   <div class="su-muted" data-testid="su-empty" ng-if="!loading && !error && rows.length === 0">
