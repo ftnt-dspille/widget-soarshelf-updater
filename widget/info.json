@@ -2,9 +2,9 @@
   "name": "soarshelfUpdater",
   "title": "Soarshelf Updates",
   "subTitle": "One-line description shown in the widget picker.",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "published_date": 1748908800,
-  "releaseNotes": "Badges for status, a header with counts and the catalog read time, primary Update button, muted connector link; BYOW-off state with a notice; installs like pyfsr (publish + confirm live).",
+  "releaseNotes": "Build Your Own Widget can be enabled from the widget (confirm step, system-wide setting, read back before Update is allowed); the notice shows whenever the setting is off; installs like pyfsr (publish + confirm live).",
   "development": true,
   "metadata": {
     "description": "What this widget renders and how it's configured.",

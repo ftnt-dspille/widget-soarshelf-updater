@@ -136,17 +136,50 @@
   // (privateValues.values[0]). Anything unreadable counts as OFF, so the
   // widget never installs on a box where the flag cannot be confirmed.
   var BYOW_RECORD_NAME = "Advanced Development Settings";
-  function byowEnabled(resp) {
+  var BYOW_MANUAL_HINT = "To turn it on by hand: System Configuration > Advanced Development Features, " +
+    "then switch on Build Your Own Widget and save.";
+
+  // The Advanced Development Settings record from a system_settings list:
+  // {uuid, values} where values is privateValues.values as read, or null.
+  function byowRecord(resp) {
     var d = resp && resp.data ? resp.data : resp || {};
     var members = d["hydra:member"] || d.member || [];
-    var rec = null;
     for (var i = 0; i < members.length; i++) {
-      if (members[i] && members[i].name === BYOW_RECORD_NAME) { rec = members[i]; break; }
+      var m = members[i];
+      if (!m || m.name !== BYOW_RECORD_NAME) continue;
+      var uuid = m.uuid || String(m["@id"] || "").split("/").pop();
+      return { uuid: uuid, values: (m.privateValues && m.privateValues.values) || [] };
     }
+    return null;
+  }
+
+  function byowEnabled(resp) {
+    var rec = byowRecord(resp);
     if (!rec) return false;
-    var values = (rec.privateValues && rec.privateValues.values) || [];
-    var entry = values[0] || {};
-    return entry.allowCustomWidget === true;
+    return (rec.values[0] || {}).allowCustomWidget === true;
+  }
+
+  // PUT body that turns Build Your Own Widget on. Same shape pyfsr's
+  // set_development_mode(widgets=True) sends: the whole values list as read,
+  // with only allowCustomWidget changed, so the connector and agent flags keep their values.
+  function byowEnableBody(rec) {
+    var values = (rec && rec.values) || [];
+    var out = values.map(function (v) { return Object.assign({}, v); });
+    if (!out.length) out.push({});
+    out[0] = Object.assign({}, out[0], { allowCustomWidget: true });
+    return { privateValues: { values: out } };
+  }
+
+  // The message shown when the write fails: the server's own text when it
+  // sent one, plus where to turn the setting on by hand.
+  function byowWriteFailure(err) {
+    var data = err && err.data;
+    var serverMsg = (data && (data.message || data["hydra:description"] || data.error)) || (err && err.message) || "";
+    var head = err && err.status === 403
+      ? "Your account is not allowed to change system settings on this FortiSOAR (HTTP 403)."
+      : "FortiSOAR refused the change.";
+    var said = serverMsg ? " Server said: " + String(serverMsg).replace(/\.?\s*$/, ".") : "";
+    return head + said + " " + BYOW_MANUAL_HINT;
   }
 
   // Where the soarshelf package itself lives, for the explain-and-link view.
@@ -203,6 +236,10 @@
     DEFAULT_CATALOG_BASE: DEFAULT_CATALOG_BASE,
     BYOW_RECORD_NAME: BYOW_RECORD_NAME,
     byowEnabled: byowEnabled,
+    byowRecord: byowRecord,
+    byowEnableBody: byowEnableBody,
+    byowWriteFailure: byowWriteFailure,
+    BYOW_MANUAL_HINT: BYOW_MANUAL_HINT,
     downloadUrl: downloadUrl,
     installUrl: installUrl,
     publishManifest: publishManifest,

@@ -15,7 +15,7 @@ angular.module("cybersponse", []); // eslint-disable-line no-undef
 global.window.soarshelfModel = require("../widget/widgetAssets/js/soarshelfModel.js");
 require("../widget/view.controller.js");
 
-const CTRL = "soarshelfUpdater100DevCtrl";
+const CTRL = "soarshelfUpdater102DevCtrl";
 const ngModule = window.angular.mock.module; // eslint-disable-line no-undef
 const ngInject = window.angular.mock.inject; // eslint-disable-line no-undef
 
@@ -37,11 +37,15 @@ function detailFor(sha) {
     "fortinet-fortiguard-socaas": { download: null, connectors: ["fortinet-socaas"] },
   };
 }
-function settingsFor(byow) {
+const DEV_UUID = "22222222-3333-4444-5555-666666666666";
+// The Advanced Development Settings record as the box lists it. `flags` is the
+// values[0] entry, so a test can check the other flags survive a write.
+function settingsFor(byow, flags) {
+  const entry = Object.assign({ allowCustomConnector: true, allow_ai_agent: true, allowCustomWidget: byow }, flags || {});
   return {
     "hydra:member": [
-      { name: "Some other record", privateValues: {} },
-      { name: "Advanced Development Settings", privateValues: { values: [{ allowCustomConnector: true, allowCustomWidget: byow }] } },
+      { name: "Some other record", uuid: "99999999-0000-0000-0000-000000000000", privateValues: {} },
+      { name: "Advanced Development Settings", uuid: DEV_UUID, privateValues: { values: [entry] } },
     ],
   };
 }
@@ -52,7 +56,12 @@ function jsonResponse(body) {
 
 // opts: { installed, byow, sha, downloadBytes, afterInstall (widget list once installed) }
 function setup(opts) {
-  const state = { widgets: opts.installed, calls: { posts: [], puts: [], devGets: [], downloads: [], catalogOpts: [] } };
+  const state = {
+    widgets: opts.installed,
+    byow: !!opts.byow,
+    flags: Object.assign({ allowCustomConnector: true, allow_ai_agent: true }, opts.devFlags || {}),
+    calls: { posts: [], puts: [], devGets: [], downloads: [], catalogOpts: [], settingsPuts: [] },
+  };
   const detail = detailFor(opts.sha || PKG_SHA);
   const downloadBytes = opts.downloadBytes || PKG;
 
@@ -79,7 +88,21 @@ function setup(opts) {
     ROOT = _$rootScope_;
     $httpBackend = _$httpBackend_;
     $timeout = _$timeout_;
-    $httpBackend.whenGET(/\/api\/3\/system_settings/).respond(settingsFor(!!opts.byow));
+    // The Advanced Development Settings record: GET reads the flag as the PUT left
+    // it; PUT (the Enable write) is refused with opts.byowWriteFail when set.
+    $httpBackend.whenGET(/\/api\/3\/system_settings/).respond(() => [200, settingsFor(state.byow, state.flags)]);
+    $httpBackend.whenPUT(/\/api\/3\/system_settings\//).respond((method, url, data) => {
+      const body = JSON.parse(data);
+      state.calls.settingsPuts.push({ url, data: body });
+      if (opts.byowWriteFail) {
+        return [opts.byowWriteFail, { message: opts.byowWriteFail === 403 ? "Access Denied." : "Validation failed." }];
+      }
+      const entry = body.privateValues.values[0];
+      state.byow = entry.allowCustomWidget === true;
+      const { allowCustomWidget, ...rest } = entry; // eslint-disable-line no-unused-vars
+      state.flags = rest;
+      return [200, { uuid: DEV_UUID }];
+    });
     $httpBackend.whenGET(/\/api\/integration\/connectors\//).respond(() => (opts.connectorsFail ? [500, { error: "down" }] : [200, { status: "OK", totalItems: (opts.connectors || []).length, nextPage: null, data: opts.connectors || [] }]));
     $httpBackend.whenGET(/\/api\/3\/widgets\/development\//).respond((method, url) => {
       state.calls.devGets.push(url);
@@ -285,5 +308,70 @@ describe("soarshelfUpdater view controller", () => {
     await withSubtle(() => settle($scope.update(ztp), $httpBackend, $timeout));
     expect(state.calls.puts).toHaveLength(1);
     expect($scope.progress["ztpf-template-map"]).toMatch(/not live yet/);
+  });
+
+  test("Enable: asking shows the confirm step and sends nothing to the box", async () => {
+    const { $scope, $httpBackend, state } = setup({ installed: OLD, byow: false });
+    await ready($httpBackend);
+    expect($scope.byowConfirming).toBe(false);
+    $scope.askEnableByow();
+    expect($scope.byowConfirming).toBe(true);
+    expect(state.calls.settingsPuts).toHaveLength(0);
+  });
+
+  test("Enable + confirm writes allowCustomWidget true, keeps the other flags, reads back on, and then allows Update", async () => {
+    const { $scope, $httpBackend, $timeout, state } = setup({
+      installed: OLD,
+      byow: false,
+      devFlags: { allowCustomConnector: true, allow_ai_agent: false },
+      afterInstall: [{ name: "ztpTemplateMap", version: "1.0.1", draft: false }],
+    });
+    await ready($httpBackend);
+    $scope.askEnableByow();
+    await settle($scope.enableByow(), $httpBackend, $timeout);
+    expect(state.calls.settingsPuts).toHaveLength(1);
+    // the $relationships query rides on the URL, as pyfsr's PUT sends it
+    expect(state.calls.settingsPuts[0].url).toMatch(new RegExp("^/api/3/system_settings/" + DEV_UUID + "(\\?|$)"));
+    expect(state.calls.settingsPuts[0].data).toEqual({
+      privateValues: { values: [{ allowCustomConnector: true, allow_ai_agent: false, allowCustomWidget: true }] },
+    });
+    expect($scope.byow).toBe(true);
+    expect($scope.byowConfirming).toBe(false);
+    expect($scope.byowError).toBe("");
+    const ztp = $scope.rows.find((r) => r.slug === "ztpf-template-map");
+    expect(ztp.canUpdate).toBe(true);
+    await withSubtle(() => settle($scope.update(ztp), $httpBackend, $timeout));
+    expect(state.calls.posts).toHaveLength(1);
+    expect($scope.progress["ztpf-template-map"]).toBe("Updated.");
+  });
+
+  test("Enable refused with 403: the server's message and the by-hand location are shown, and Update stays off", async () => {
+    const { $scope, $httpBackend, $timeout, state } = setup({ installed: OLD, byow: false, byowWriteFail: 403 });
+    await ready($httpBackend);
+    $scope.askEnableByow();
+    await settle($scope.enableByow(), $httpBackend, $timeout);
+    expect(state.calls.settingsPuts).toHaveLength(1);
+    expect($scope.byow).toBe(false);
+    expect($scope.byowError).toMatch(/HTTP 403/);
+    expect($scope.byowError).toMatch(/Server said: Access Denied\./);
+    expect($scope.byowError).toMatch(/System Configuration > Advanced Development Features/);
+    expect(state.calls.posts).toHaveLength(0);
+  });
+
+  test("Enable refused with a server error: its message is shown with the by-hand location", async () => {
+    const { $scope, $httpBackend, $timeout } = setup({ installed: OLD, byow: false, byowWriteFail: 400 });
+    await ready($httpBackend);
+    await settle($scope.enableByow(), $httpBackend, $timeout);
+    expect($scope.byow).toBe(false);
+    expect($scope.byowError).toMatch(/Server said: Validation failed\./);
+    expect($scope.byowError).toMatch(/by hand/);
+  });
+
+  test("Enable when the box already reads the flag on sends no write", async () => {
+    const { $scope, $httpBackend, $timeout, state } = setup({ installed: OLD, byow: true });
+    await ready($httpBackend);
+    const ok = await settle($scope.enableByow(), $httpBackend, $timeout);
+    expect(ok).toBe(true);
+    expect(state.calls.settingsPuts).toHaveLength(0);
   });
 });

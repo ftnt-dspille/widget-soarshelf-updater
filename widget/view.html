@@ -1,6 +1,6 @@
 <!-- VIEW template. Do NOT put data-ng-controller on the root here -- the harness
      (and SOAR after publish) wraps the widget with its own ng-controller. -->
-<script src="soarshelfUpdater-1.0.1/widgetAssets/js/soarshelfModel.js"></script>
+<script src="soarshelfUpdater-1.0.2/widgetAssets/js/soarshelfModel.js"></script>
 <style>
 .su{--su-bg:#14181f;--su-card:#1d232d;--su-line:#2e3847;--su-text:#e6eaf0;--su-mute:#8b97a8;--su-focus:#4aa3ff;
   --su-ok:#35c4a6;--su-warn:#ffb454;--su-info:#5fa8ff;--su-draft:#b78cff;--su-err:#ff7b72;
@@ -31,6 +31,8 @@
 .su-notice{border-radius:4px;padding:6px 10px;margin-bottom:8px;background:#1f3350}
 .su-notice.warn{background:#3b2f17}
 .su-error{color:var(--su-err);margin-bottom:8px}
+.su-byow-action{margin-top:6px}
+.su-byow-confirm{margin-top:6px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 </style>
 <div class="su soarshelf-updater" data-testid="soarshelf-updater-root">
   <div class="su-head">
@@ -42,10 +44,19 @@
     &middot; <b>{{ counts.updates }}</b> update{{ counts.updates === 1 ? '' : 's' }} available
     <span ng-if="catalogReadAt">&middot; catalog read {{ catalogReadAt }}</span>
   </div>
-  <div class="su-notice warn" data-testid="su-byow-notice" ng-if="!loading && !error && !byow && counts.updates">
-    Widget updates need Build Your Own Widget enabled on this FortiSOAR
-    (System Configuration &gt; Advanced Development Features). Until then, download the package from soarshelf.
+  <div class="su-notice warn" data-testid="su-byow-notice" ng-if="!loading && !error && !byow && rows.length">
+    Build Your Own Widget is off on this FortiSOAR, so widget updates cannot be installed here
+    (System Configuration &gt; Advanced Development Features). Turn it on below, or download the package from soarshelf.
+    <div class="su-byow-action" ng-if="!byowConfirming">
+      <button type="button" class="su-btn" data-testid="su-byow-enable" ng-click="askEnableByow()" ng-disabled="byowBusy">Enable Build Your Own Widget</button>
+    </div>
+    <div class="su-byow-confirm" ng-if="byowConfirming" data-testid="su-byow-confirm">
+      <span>This turns on Build Your Own Widget for the whole FortiSOAR system (a system-wide setting). Other development settings are not changed.</span>
+      <button type="button" class="su-btn" data-testid="su-byow-confirm-yes" ng-click="enableByow()" ng-disabled="byowBusy">Turn it on</button>
+      <button type="button" class="su-btn ghost" data-testid="su-byow-confirm-no" ng-click="cancelEnableByow()" ng-disabled="byowBusy">Cancel</button>
+    </div>
   </div>
+  <div class="su-error" data-testid="su-byow-error" ng-if="byowError">{{ byowError }}</div>
   <div class="su-notice warn" data-testid="su-connectors-unknown" ng-if="!loading && !connectorsOk">
     The box did not answer for its connectors, so connector rows may be missing. Press Refresh.
   </div>

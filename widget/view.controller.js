@@ -8,17 +8,18 @@
 // package from soarshelf, verify its sha256 against the catalog, then install
 // it the way pyfsr does (upload to the solution-pack installer, publish the
 // development manifest, confirm the live record). Installing needs Build Your
-// Own Widget (allowCustomWidget) on the box; with it off the row shows an
-// explanation and the soarshelf download link instead. The pure logic lives in
+// Own Widget (allowCustomWidget) on the box; with it off the widget offers to
+// turn it on (confirmed, then written and read back), and the row shows an
+// explanation and the soarshelf download link. The pure logic lives in
 // widgetAssets/js/soarshelfModel.js.
 (function () {
   angular
     .module("cybersponse")
-    .controller("soarshelfUpdater100DevCtrl", soarshelfUpdater100DevCtrl);
+    .controller("soarshelfUpdater102DevCtrl", soarshelfUpdater102DevCtrl);
 
-  soarshelfUpdater100DevCtrl.$inject = ["$scope", "$http", "$q", "$timeout", "config"];
+  soarshelfUpdater102DevCtrl.$inject = ["$scope", "$http", "$q", "$timeout", "config"];
 
-  function soarshelfUpdater100DevCtrl($scope, $http, $q, $timeout, config) {
+  function soarshelfUpdater102DevCtrl($scope, $http, $q, $timeout, config) {
     var M = (typeof window !== "undefined" && window.soarshelfModel) || {};
     var defaults = { catalogBaseUrl: M.DEFAULT_CATALOG_BASE, types: ["widget", "connector"], showNotInstalled: false };
     $scope.config = angular.extend({}, defaults, config || {});
@@ -73,11 +74,49 @@
       });
     }
 
+    // {on, record}: the flag as read, and the Advanced Development Settings
+    // record it came from (null when the box has no such record). A failed read
+    // counts as off.
     function loadByow() {
       return $http.get("/api/3/system_settings?$relationships=true")
-        .then(function (resp) { return M.byowEnabled(resp); })
-        .catch(function () { return false; });
+        .then(function (resp) { return { on: M.byowEnabled(resp), record: M.byowRecord(resp) }; })
+        .catch(function () { return { on: false, record: null }; });
     }
+
+    // Build Your Own Widget, switched on from the widget after a confirm. Same
+    // write as pyfsr set_development_mode(widgets=True): PUT the record's values
+    // with allowCustomWidget true, other flags as read. Only a read-back that
+    // shows the flag on counts as success; a failure shows the server's message
+    // and where to turn it on by hand.
+    $scope.byowConfirming = false;
+    $scope.byowBusy = false;
+    $scope.byowError = "";
+    $scope.askEnableByow = function () { $scope.byowConfirming = true; $scope.byowError = ""; };
+    $scope.cancelEnableByow = function () { $scope.byowConfirming = false; $scope.byowError = ""; };
+    $scope.enableByow = function () {
+      if ($scope.byow || $scope.byowBusy) return $q.when(true);
+      $scope.byowBusy = true;
+      $scope.byowError = "";
+      return loadByow().then(function (st) {
+        if (st.on) return st;
+        if (!st.record || !st.record.uuid) {
+          throw { message: "The box has no Advanced Development Settings record to change." };
+        }
+        return $http.put("/api/3/system_settings/" + encodeURIComponent(st.record.uuid),
+          M.byowEnableBody(st.record), { params: { "$relationships": "true" } })
+          .then(function () { return loadByow(); });
+      }).then(function (st) {
+        if (!st.on) throw { message: "The box did not confirm Build Your Own Widget as on after the change." };
+        $scope.byow = true;
+        $scope.byowConfirming = false;
+        return $scope.refresh().then(function () { return true; });
+      }).catch(function (err) {
+        $scope.byowError = M.byowWriteFailure(err);
+        return false;
+      }).finally(function () {
+        $scope.byowBusy = false;
+      });
+    };
 
     // The soarshelf catalog is a public, cross-origin site. It is read with the
     // native fetch, never $http: the app's $http interceptor adds the box's
@@ -106,7 +145,7 @@
         var index = all[0], installed = all[1], connectorRead = all[2] || { ok: false, list: [] };
         var installedConnectors = connectorRead.list;
         $scope.connectorsOk = connectorRead.ok === true;
-        $scope.byow = all[3] === true;
+        $scope.byow = all[3].on === true;
         var rows = M.catalogRows(index, $scope.config.types);
         return $q.all(rows.map(function (row) {
           return loadDetail(row.slug).then(function (d) {

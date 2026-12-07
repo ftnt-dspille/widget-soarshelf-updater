@@ -177,3 +177,43 @@ describe("install route and publish manifest", () => {
     expect(m.downloadUrl("https://soarshelf.pages.dev", null)).toBe("");
   });
 });
+
+describe("Build Your Own Widget write (pyfsr set_development_mode(widgets=True) shape)", () => {
+  const settings = (entry, uuid) => ({
+    "hydra:member": [{ name: "Advanced Development Settings", uuid: uuid || "abc-123", privateValues: { values: [entry] } }],
+  });
+  test("byowRecord reads the uuid and the values list of the named record", () => {
+    const rec = m.byowRecord(settings({ allowCustomWidget: false }, "u-1"));
+    expect(rec.uuid).toBe("u-1");
+    expect(rec.values).toEqual([{ allowCustomWidget: false }]);
+    expect(m.byowRecord({ "hydra:member": [] })).toBeNull();
+  });
+  test("byowRecord falls back to the @id tail when there is no uuid field", () => {
+    const resp = { "hydra:member": [{ name: "Advanced Development Settings", "@id": "/api/3/system_settings/u-9", privateValues: { values: [{}] } }] };
+    expect(m.byowRecord(resp).uuid).toBe("u-9");
+  });
+  test("byowEnableBody changes only allowCustomWidget and keeps every other flag", () => {
+    const rec = { uuid: "u-1", values: [{ allowCustomConnector: true, allow_ai_agent: false, allowCustomWidget: false, extra: "x" }] };
+    expect(m.byowEnableBody(rec)).toEqual({
+      privateValues: { values: [{ allowCustomConnector: true, allow_ai_agent: false, allowCustomWidget: true, extra: "x" }] },
+    });
+    // the input record is not mutated
+    expect(rec.values[0].allowCustomWidget).toBe(false);
+  });
+  test("byowEnableBody on an empty record still sends one entry with the flag on", () => {
+    expect(m.byowEnableBody({ uuid: "u-1", values: [] })).toEqual({ privateValues: { values: [{ allowCustomWidget: true }] } });
+  });
+  test("byowWriteFailure: a 403 names the account and carries the server message and the by-hand location", () => {
+    const msg = m.byowWriteFailure({ status: 403, data: { message: "Access Denied." } });
+    expect(msg).toMatch(/not allowed to change system settings/);
+    expect(msg).toMatch(/HTTP 403/);
+    expect(msg).toMatch(/Server said: Access Denied\./);
+    expect(msg).toContain(m.BYOW_MANUAL_HINT);
+    expect(msg).toMatch(/System Configuration > Advanced Development Features/);
+  });
+  test("byowWriteFailure falls back to the error message when the server sent no body", () => {
+    const msg = m.byowWriteFailure({ status: 500, message: "boom" });
+    expect(msg).toMatch(/Server said: boom\./);
+    expect(msg).toContain(m.BYOW_MANUAL_HINT);
+  });
+});
