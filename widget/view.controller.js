@@ -15,11 +15,11 @@
 (function () {
   angular
     .module("cybersponse")
-    .controller("soarshelfUpdater102DevCtrl", soarshelfUpdater102DevCtrl);
+    .controller("soarshelfUpdater103DevCtrl", soarshelfUpdater103DevCtrl);
 
-  soarshelfUpdater102DevCtrl.$inject = ["$scope", "$http", "$q", "$timeout", "config"];
+  soarshelfUpdater103DevCtrl.$inject = ["$scope", "$http", "$q", "$timeout", "config"];
 
-  function soarshelfUpdater102DevCtrl($scope, $http, $q, $timeout, config) {
+  function soarshelfUpdater103DevCtrl($scope, $http, $q, $timeout, config) {
     var M = (typeof window !== "undefined" && window.soarshelfModel) || {};
     var defaults = { catalogBaseUrl: M.DEFAULT_CATALOG_BASE, types: ["widget", "connector"], showNotInstalled: false };
     $scope.config = angular.extend({}, defaults, config || {});
@@ -63,7 +63,7 @@
       return $http.get("/api/integration/connectors/?page=" + page + "&page_size=100").then(function (resp) {
         var d = resp.data || {};
         var data = d.data || [];
-        data.forEach(function (c) { acc.push({ name: c.name, version: c.version }); });
+        data.forEach(function (c) { acc.push({ id: c.id, name: c.name, version: c.version }); });
         if (d.nextPage && data.length) return loadInstalledConnectors(d.nextPage, acc, 2);
         return { ok: true, list: acc };
       }).catch(function () {
@@ -161,6 +161,8 @@
             row.pageUrl = M.itemPageUrl(row.slug);
             row.downloadUrl = d && d.download ? M.downloadUrl(base(), d.download) : "";
             row.canUpdate = row.type === "widget" && row.status === "update-available";
+            row.canUpdateConnector = row.type === "connector" && row.status === "update-available"
+              && !M.connectorUpdateRefusal(row, row.installed);
             return row;
           });
         })).then(function (done) {
@@ -211,6 +213,80 @@
             : (err && err.message) || "Update failed.";
         });
     };
+
+    // One-click update for a connector. Not gated by Build Your Own Widget: this is
+    // the Content Hub connector upload (pyfsr install_from_file, replace=True).
+    // Refused before anything reaches the box unless the catalog has a verified
+    // package and the box runs an older version. The connector's configurations
+    // are read before and after the install; a configuration that is gone is
+    // reported with its name, never silently.
+    $scope.updateConnector = function (row) {
+      if (!row || !row.canUpdateConnector) return;
+      var installedRec = row.installed;
+      var refusal = M.connectorUpdateRefusal(row, installedRec);
+      if (refusal) { $scope.progress[row.slug] = refusal; return; }
+      var dl = row.detail.download;
+      var before = [];
+      $scope.progress[row.slug] = "Reading " + installedRec.name + "'s configurations...";
+      return $http.get(M.connectorConfigsUrl(installedRec.id))
+        .then(function (resp) {
+          before = M.configRows(resp);
+          $scope.progress[row.slug] = "Downloading " + dl.filename + " from soarshelf...";
+          return fetch(M.downloadUrl(base(), dl), { credentials: "omit" });
+        })
+        .then(function (res) {
+          if (!res.ok) throw new Error("Download failed (HTTP " + res.status + "). Nothing was changed.");
+          return res.arrayBuffer();
+        })
+        .then(function (buf) {
+          $scope.progress[row.slug] = "Checking sha256 against the catalog...";
+          return M.verifySha256(buf, dl.sha256, window.crypto.subtle);
+        })
+        .then(function (buf) {
+          $scope.progress[row.slug] = "Installing " + dl.filename + " on FortiSOAR...";
+          return installConnector(buf, dl.filename);
+        })
+        .then(function () {
+          return waitForConnector(installedRec.name, row.version, 0);
+        })
+        .then(function (live) {
+          return $http.get(M.connectorConfigsUrl(live.id)).then(function (resp) {
+            var kept = M.configsKept(before, M.configRows(resp));
+            if (kept.missing.length) {
+              throw new Error("Updated to " + row.version + ", but " + kept.missing.length +
+                " configuration(s) are missing: " + kept.missing.join(", ") +
+                ". Re-create them in Connectors.");
+            }
+            $scope.progress[row.slug] = before.length
+              ? "Updated to " + row.version + ". Configurations kept: " + kept.kept + "."
+              : "Updated to " + row.version + ". No configurations to keep.";
+            return $scope.refresh();
+          });
+        })
+        .catch(function (err) {
+          var forbidden = err && err.status === 403;
+          $scope.progress[row.slug] = forbidden
+            ? "Your account lacks permission to install connectors on this FortiSOAR."
+            : (err && err.message) || "Update failed.";
+        });
+    };
+
+    // Upload a verified connector package the way the Content Hub does.
+    function installConnector(buf, filename) {
+      var fd = new FormData();
+      fd.append("file", new Blob([buf], { type: "application/gzip" }), filename);
+      return $http.post(M.connectorInstallUrl(), fd, { headers: { "Content-Type": undefined } });
+    }
+
+    // Poll the box's connector list until name+version is installed; returns its record (with id).
+    function waitForConnector(name, version, tries) {
+      return loadInstalledConnectors().then(function (res) {
+        var hit = (res.list || []).filter(function (c) { return c.name === name && c.version === version; })[0];
+        if (hit) return hit;
+        if (tries >= 10) throw new Error("The connector was uploaded but the box does not list " + version + " yet. Check Connectors.");
+        return $timeout(function () {}, 1000).then(function () { return waitForConnector(name, version, tries + 1); });
+      });
+    }
 
     // Install a verified package the way pyfsr's JWT path does
     // (pyfsr api/widgets.py upload + publish):

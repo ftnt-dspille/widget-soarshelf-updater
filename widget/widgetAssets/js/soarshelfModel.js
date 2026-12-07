@@ -95,6 +95,9 @@
   function progressTone(message) {
     if (!message) return "";
     if (message === "Updated.") return "ok";
+    // A connector update: "Updated to 2.0.4. Configurations kept: 2." (or "No configurations to keep.").
+    // "Updated to 2.0.4, but 1 configuration(s) are missing: ..." stays an error.
+    if (/^Updated to [^,]+\. (Configurations kept: \d+|No configurations to keep)\.$/.test(message)) return "ok";
     if (/\.\.\.$/.test(message)) return "busy";
     return "error";
   }
@@ -225,6 +228,53 @@
     });
   }
 
+  // Content Hub installer route for a connector package (pyfsr install_from_file
+  // with replace=True over JWT). $replace=true re-installs the same name over the
+  // installed connector; the box keeps its configurations (probed on the lab box).
+  function connectorInstallUrl() {
+    return "/api/3/solutionpacks/install?$type=connector&$replace=true";
+  }
+
+  // Configurations of one installed connector: GET /api/integration/configuration/
+  // with the numeric install id (pyfsr list_configurations). Reduced to {config_id, name}.
+  function connectorConfigsUrl(installId) {
+    return "/api/integration/configuration/?connector=" + encodeURIComponent(String(installId)) + "&page_size=100";
+  }
+
+  function configRows(resp) {
+    var d = resp && resp.data ? resp.data : resp || {};
+    var rows = d.data || d["hydra:member"] || d.member || [];
+    return rows.map(function (c) { return { config_id: c.config_id, name: c.name }; });
+  }
+
+  // Why a one-click connector update must be refused, or null when it may run.
+  // Refuse before anything is sent to the box: not installed, no verified package
+  // in the catalog, or a version that is not newer than what the box runs.
+  function connectorUpdateRefusal(row, installedRec) {
+    if (!installedRec) return "This connector is not installed on this FortiSOAR. Nothing was changed.";
+    var dl = row && row.detail && row.detail.download;
+    if (!dl || !dl.path || !dl.sha256) {
+      return "soarshelf has no verified package for this connector. Nothing was changed.";
+    }
+    if (compareVersions(row.version, installedRec.version) <= 0) {
+      return "Version " + installedRec.version + " is already the newest this FortiSOAR has. Nothing was changed.";
+    }
+    return null;
+  }
+
+  // Compare the configurations before and after an upgrade by config_id. Returns
+  // { kept, missing } where missing lists the names of configurations that are gone.
+  function configsKept(before, after) {
+    var now = {};
+    (after || []).forEach(function (c) { now[c.config_id] = true; });
+    var missing = [];
+    var kept = 0;
+    (before || []).forEach(function (c) {
+      if (now[c.config_id]) kept += 1; else missing.push(c.name || c.config_id);
+    });
+    return { kept: kept, missing: missing };
+  }
+
   // True when the box lists the given name+version as live (installed, not a draft).
   function isPublished(installedList, name, version) {
     return (installedList || []).some(function (r) {
@@ -245,6 +295,11 @@
     publishManifest: publishManifest,
     isPublished: isPublished,
     findInstalledConnector: findInstalledConnector,
+    connectorInstallUrl: connectorInstallUrl,
+    connectorConfigsUrl: connectorConfigsUrl,
+    configRows: configRows,
+    connectorUpdateRefusal: connectorUpdateRefusal,
+    configsKept: configsKept,
     statusView: statusView,
     summarize: summarize,
     progressTone: progressTone,

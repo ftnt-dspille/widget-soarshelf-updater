@@ -101,6 +101,9 @@ describe("badges, counts and progress tone", () => {
   });
   test("progress tone: ok on Updated., busy while a step runs, error otherwise", () => {
     expect(m.progressTone("Updated.")).toBe("ok");
+    expect(m.progressTone("Updated to 2.0.4. Configurations kept: 2.")).toBe("ok");
+    expect(m.progressTone("Updated to 2.0.4. No configurations to keep.")).toBe("ok");
+    expect(m.progressTone("Updated to 2.0.4, but 1 configuration(s) are missing: Lab. Re-create them in Connectors.")).toBe("error");
     expect(m.progressTone("Installing x.tgz on FortiSOAR...")).toBe("busy");
     expect(m.progressTone("sha256 mismatch: the download does not match. Not installed.")).toBe("error");
     expect(m.progressTone("")).toBe("");
@@ -215,5 +218,49 @@ describe("Build Your Own Widget write (pyfsr set_development_mode(widgets=True) 
     const msg = m.byowWriteFailure({ status: 500, message: "boom" });
     expect(msg).toMatch(/Server said: boom\./);
     expect(msg).toContain(m.BYOW_MANUAL_HINT);
+  });
+});
+
+describe("connector update rules", () => {
+  const withPkg = { slug: "f", version: "1.1.0", detail: { download: { path: "/d/f.tgz", filename: "f.tgz", sha256: "aa" } } };
+  const installed = { id: 183, name: "fortinet-fortiflex", version: "1.0.0" };
+
+  test("connectorInstallUrl is the Content Hub connector installer with $replace=true", () => {
+    expect(m.connectorInstallUrl()).toBe("/api/3/solutionpacks/install?$type=connector&$replace=true");
+  });
+
+  test("connectorConfigsUrl reads by the numeric install id", () => {
+    expect(m.connectorConfigsUrl(183)).toBe("/api/integration/configuration/?connector=183&page_size=100");
+  });
+
+  test("connectorUpdateRefusal: nothing installed is refused", () => {
+    expect(m.connectorUpdateRefusal(withPkg, null)).toMatch(/not installed/);
+  });
+
+  test("connectorUpdateRefusal: a catalog item without a verified package is refused", () => {
+    expect(m.connectorUpdateRefusal({ version: "1.1.0", detail: { download: null } }, installed)).toMatch(/no verified package/);
+    expect(m.connectorUpdateRefusal({ version: "1.1.0", detail: { download: { path: "/x" } } }, installed)).toMatch(/no verified package/);
+  });
+
+  test("connectorUpdateRefusal: a same or lower version is refused", () => {
+    expect(m.connectorUpdateRefusal({ version: "1.0.0", detail: withPkg.detail }, installed)).toMatch(/already the newest/);
+    expect(m.connectorUpdateRefusal({ version: "0.9.0", detail: withPkg.detail }, installed)).toMatch(/already the newest/);
+  });
+
+  test("connectorUpdateRefusal: a newer verified package is allowed (null)", () => {
+    expect(m.connectorUpdateRefusal(withPkg, installed)).toBeNull();
+  });
+
+  test("configRows reads the envelope data and keeps config_id and name", () => {
+    expect(m.configRows({ data: { data: [{ config_id: "c1", name: "Lab", id: 9 }] } })).toEqual([{ config_id: "c1", name: "Lab" }]);
+    expect(m.configRows({ data: { "hydra:member": [{ config_id: "c2", name: "Two" }] } })).toEqual([{ config_id: "c2", name: "Two" }]);
+    expect(m.configRows({ data: {} })).toEqual([]);
+  });
+
+  test("configsKept counts configs present after by config_id and names the missing ones", () => {
+    const before = [{ config_id: "a", name: "Lab" }, { config_id: "b", name: "Prod-ish" }];
+    expect(m.configsKept(before, [{ config_id: "a", name: "Lab" }, { config_id: "b", name: "Prod-ish" }])).toEqual({ kept: 2, missing: [] });
+    expect(m.configsKept(before, [{ config_id: "b", name: "Prod-ish" }])).toEqual({ kept: 1, missing: ["Lab"] });
+    expect(m.configsKept([], [])).toEqual({ kept: 0, missing: [] });
   });
 });

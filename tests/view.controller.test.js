@@ -15,7 +15,7 @@ angular.module("cybersponse", []); // eslint-disable-line no-undef
 global.window.soarshelfModel = require("../widget/widgetAssets/js/soarshelfModel.js");
 require("../widget/view.controller.js");
 
-const CTRL = "soarshelfUpdater102DevCtrl";
+const CTRL = "soarshelfUpdater103DevCtrl";
 const ngModule = window.angular.mock.module; // eslint-disable-line no-undef
 const ngInject = window.angular.mock.inject; // eslint-disable-line no-undef
 
@@ -28,6 +28,7 @@ const INDEX = {
     { slug: "ztpf-template-map", type: "widget", title: "ZTPF Template Map", version: "1.0.1" },
     { slug: "jinja-editor", type: "widget", title: "Jinja editor", version: "1.2.4" },
     { slug: "fortinet-fortiguard-socaas", type: "connector", title: "SOCaaS", version: "1.0.0" },
+    { slug: "fortinet-fortiflex", type: "connector", title: "FortiFlex", version: "1.1.0" },
   ],
 };
 function detailFor(sha) {
@@ -54,15 +55,19 @@ function jsonResponse(body) {
   return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) });
 }
 
-// opts: { installed, byow, sha, downloadBytes, afterInstall (widget list once installed) }
+// opts: { installed, byow, sha, downloadBytes, afterInstall (widget list once installed),
+//   connectors / connectorsAfter (box connector list before / after a connector upload),
+//   configs ({ "<install id>": [config rows] }), extraDetail (catalog detail by slug) }
 function setup(opts) {
   const state = {
     widgets: opts.installed,
     byow: !!opts.byow,
     flags: Object.assign({ allowCustomConnector: true, allow_ai_agent: true }, opts.devFlags || {}),
-    calls: { posts: [], puts: [], devGets: [], downloads: [], catalogOpts: [], settingsPuts: [] },
+    connectorList: opts.connectors || [],
+    configsById: opts.configs || {},
+    calls: { posts: [], puts: [], devGets: [], downloads: [], catalogOpts: [], settingsPuts: [], configGets: [] },
   };
-  const detail = detailFor(opts.sha || PKG_SHA);
+  const detail = Object.assign(detailFor(opts.sha || PKG_SHA), opts.extraDetail || {});
   const downloadBytes = opts.downloadBytes || PKG;
 
   // Catalog and downloads: the controller's native fetch calls.
@@ -103,7 +108,12 @@ function setup(opts) {
       state.flags = rest;
       return [200, { uuid: DEV_UUID }];
     });
-    $httpBackend.whenGET(/\/api\/integration\/connectors\//).respond(() => (opts.connectorsFail ? [500, { error: "down" }] : [200, { status: "OK", totalItems: (opts.connectors || []).length, nextPage: null, data: opts.connectors || [] }]));
+    $httpBackend.whenGET(/\/api\/integration\/connectors\//).respond(() => (opts.connectorsFail ? [500, { error: "down" }] : [200, { status: "OK", totalItems: state.connectorList.length, nextPage: null, data: state.connectorList }]));
+    $httpBackend.whenGET(/\/api\/integration\/configuration\//).respond((method, url) => {
+      state.calls.configGets.push(url);
+      const id = decodeURIComponent((url.match(/connector=([^&]+)/) || [])[1] || "");
+      return [200, { status: "OK", data: state.configsById[id] || [] }];
+    });
     $httpBackend.whenGET(/\/api\/3\/widgets\/development\//).respond((method, url) => {
       state.calls.devGets.push(url);
       return [200, { "@id": "/api/3/widgets/" + NEW_UUID, name: "ztpTemplateMap", version: "1.0.1", draft: true, installed: false, tree: [{ x: 1 }] }];
@@ -111,6 +121,7 @@ function setup(opts) {
     $httpBackend.whenGET(/\/api\/3\/widgets\?/).respond(() => [200, { "hydra:member": state.widgets }]);
     $httpBackend.whenPOST(/\/api\/3\/solutionpacks\/install/).respond((method, url, data) => {
       state.calls.posts.push({ url, data });
+      if (/\$type=connector/.test(url) && opts.connectorsAfter) state.connectorList = opts.connectorsAfter;
       return [200, { uuid: NEW_UUID, name: "ztpTemplateMap", version: "1.0.1", draft: true }];
     });
     $httpBackend.whenPUT(/\/api\/3\/widgets\//).respond((method, url, data) => {
@@ -255,6 +266,68 @@ describe("soarshelfUpdater view controller", () => {
     await withSubtle(() => settle($scope.update(socaas), $httpBackend, { flush() {} }));
     expect(state.calls.downloads).toHaveLength(0);
     expect(state.calls.posts).toHaveLength(0);
+  });
+
+  // A connector with a verified package in the catalog and an older install on the box.
+  const FLEX_DETAIL = {
+    "fortinet-fortiflex": {
+      download: { path: "/downloads/fortiflex.tgz", filename: "fortinet-fortiflex_1.1.0.tgz", sha256: PKG_SHA, bytes: PKG.length },
+      connectors: ["fortinet-fortiflex"],
+    },
+  };
+  const FLEX_OLD = [{ id: 183, name: "fortinet-fortiflex", version: "1.0.0" }];
+  const FLEX_NEW = [{ id: 185, name: "fortinet-fortiflex", version: "1.1.0" }];
+  const LAB = { config_id: "c-lab", name: "Lab" };
+
+  test("a connector with a verified newer package offers Update without Build Your Own Widget", async () => {
+    const { $scope, $httpBackend } = setup({ installed: [], byow: false, connectors: FLEX_OLD, extraDetail: FLEX_DETAIL, configs: { 183: [LAB] } });
+    await ready($httpBackend);
+    const flex = $scope.rows.find((r) => r.slug === "fortinet-fortiflex");
+    expect(flex.status).toBe("update-available");
+    expect(flex.canUpdateConnector).toBe(true);
+  });
+
+  test("connector Update uploads with $replace=true, reads back, and reports the configurations kept", async () => {
+    const { $scope, $httpBackend, $timeout, state } = setup({
+      installed: [], byow: false, connectors: FLEX_OLD, connectorsAfter: FLEX_NEW,
+      extraDetail: FLEX_DETAIL, configs: { 183: [LAB], 185: [LAB] },
+    });
+    await ready($httpBackend);
+    const flex = $scope.rows.find((r) => r.slug === "fortinet-fortiflex");
+    await withSubtle(() => settle($scope.updateConnector(flex), $httpBackend, $timeout));
+    expect(state.calls.posts).toHaveLength(1);
+    expect(state.calls.posts[0].url).toBe("/api/3/solutionpacks/install?$type=connector&$replace=true");
+    expect(state.calls.configGets.some((u) => u.includes("connector=183"))).toBe(true);
+    expect(state.calls.configGets.some((u) => u.includes("connector=185"))).toBe(true);
+    expect($scope.progress["fortinet-fortiflex"]).toBe("Updated to 1.1.0. Configurations kept: 1.");
+  });
+
+  test("connector Update reports a configuration that is gone after the upgrade by name, never as kept", async () => {
+    const { $scope, $httpBackend, $timeout, state } = setup({
+      installed: [], byow: false, connectors: FLEX_OLD, connectorsAfter: FLEX_NEW,
+      extraDetail: FLEX_DETAIL, configs: { 183: [LAB], 185: [] },
+    });
+    await ready($httpBackend);
+    const flex = $scope.rows.find((r) => r.slug === "fortinet-fortiflex");
+    await withSubtle(() => settle($scope.updateConnector(flex), $httpBackend, $timeout));
+    expect(state.calls.posts).toHaveLength(1);
+    expect($scope.progress["fortinet-fortiflex"]).toMatch(/Updated to 1\.1\.0, but 1 configuration\(s\) are missing: Lab/);
+    expect($scope.progress["fortinet-fortiflex"]).not.toMatch(/kept/);
+  });
+
+  test("connector Update with a sha256 mismatch refuses before the upload", async () => {
+    const badDetail = {
+      "fortinet-fortiflex": { download: { path: "/downloads/fortiflex.tgz", filename: "f.tgz", sha256: "ab".repeat(32), bytes: 1 }, connectors: ["fortinet-fortiflex"] },
+    };
+    const { $scope, $httpBackend, $timeout, state } = setup({
+      installed: [], byow: false, connectors: FLEX_OLD, connectorsAfter: FLEX_NEW,
+      extraDetail: badDetail, configs: { 183: [LAB] },
+    });
+    await ready($httpBackend);
+    const flex = $scope.rows.find((r) => r.slug === "fortinet-fortiflex");
+    await withSubtle(() => settle($scope.updateConnector(flex), $httpBackend, $timeout));
+    expect(state.calls.posts).toHaveLength(0);
+    expect($scope.progress["fortinet-fortiflex"]).toMatch(/sha256 mismatch/);
   });
 
   test("BYOW off: the row explains and links, and update() sends nothing to the box", async () => {

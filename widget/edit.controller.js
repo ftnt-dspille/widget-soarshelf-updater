@@ -9,11 +9,11 @@
 (function () {
   angular
     .module("cybersponse")
-    .controller("editSoarshelfUpdater102DevCtrl", editSoarshelfUpdater102DevCtrl);
+    .controller("editSoarshelfUpdater103DevCtrl", editSoarshelfUpdater103DevCtrl);
 
-  editSoarshelfUpdater102DevCtrl.$inject = ["$scope", "$uibModalInstance", "config"];
+  editSoarshelfUpdater103DevCtrl.$inject = ["$scope", "$uibModalInstance", "config"];
 
-  function editSoarshelfUpdater102DevCtrl($scope, $uibModalInstance, config) {
+  function editSoarshelfUpdater103DevCtrl($scope, $uibModalInstance, config) {
     // Start from the injected config and close with it: a result built from
     // scratch drops wid and the save silently matches nothing.
     $scope.config = angular.extend(
