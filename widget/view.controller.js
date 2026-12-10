@@ -10,17 +10,19 @@
 // development manifest, confirm the live record). Installing needs Build Your
 // Own Widget (allowCustomWidget) on the box; with it off the widget offers to
 // turn it on (confirmed, then written and read back), and the row shows an
-// explanation and the soarshelf download link. The pure logic lives in
-// widgetAssets/js/soarshelfModel.js.
+// explanation and the soarshelf download link. Solution packs and playbook
+// collections install through pyfsr's routes (see soarshelfWizard.js). The pure
+// logic lives in widgetAssets/js/soarshelfModel.js and soarshelfWizard.js.
 (function () {
   angular
     .module("cybersponse")
-    .controller("soarshelfUpdater104DevCtrl", soarshelfUpdater104DevCtrl);
+    .controller("soarshelfUpdater105DevCtrl", soarshelfUpdater105DevCtrl);
 
-  soarshelfUpdater104DevCtrl.$inject = ["$scope", "$http", "$q", "$timeout", "config"];
+  soarshelfUpdater105DevCtrl.$inject = ["$scope", "$http", "$q", "$timeout", "config"];
 
-  function soarshelfUpdater104DevCtrl($scope, $http, $q, $timeout, config) {
+  function soarshelfUpdater105DevCtrl($scope, $http, $q, $timeout, config) {
     var M = (typeof window !== "undefined" && window.soarshelfModel) || {};
+    var W = (typeof window !== "undefined" && window.soarshelfWizard) || {};
     var defaults = { catalogBaseUrl: M.DEFAULT_CATALOG_BASE, types: ["widget", "connector"], showNotInstalled: false };
     $scope.config = angular.extend({}, defaults, config || {});
     $scope.rows = [];
@@ -36,6 +38,8 @@
     $scope.toneOf = function (slug) { return M.progressTone($scope.progress[slug]); };
 
     var base = function () { return M.normalizeBase($scope.config.catalogBaseUrl); };
+    // Solution pack manifests read from the verified zip, by sha256 (one download per package).
+    var packInfoCache = {};
 
     function members(resp) {
       var d = resp && resp.data ? resp.data : resp || {};
@@ -72,6 +76,21 @@
         }
         return { ok: false, list: acc };
       });
+    }
+
+    // Installed solution packs as {uuid, name, version, draft} (pyfsr find_installed_pack's
+    // query). null when the box could not be asked: pack rows then refuse, never show "not installed".
+    function loadInstalledPacks() {
+      return $http.post(W.packQueryUrl(), W.packQueryBody("")).then(function (resp) {
+        return W.installedPacks(resp);
+      }).catch(function () { return null; });
+    }
+
+    // Playbook collections on the box as {uuid, name}. null when the box could not be asked.
+    function loadCollectionsOnBox() {
+      return $http.get(W.collectionsListUrl()).then(function (resp) {
+        return W.collectionsOnBox(resp);
+      }).catch(function () { return null; });
     }
 
     // {on, record}: the flag as read, and the Advanced Development Settings
@@ -142,6 +161,33 @@
         .catch(function () { return null; });
     }
 
+    // Download a package from soarshelf and verify its sha256 before anything else
+    // happens with it. Resolves with the verified ArrayBuffer. Wrapped in $q so the
+    // digest runs after each step.
+    function fetchVerified(dl) {
+      return $q.when(fetch(M.downloadUrl(base(), dl), { credentials: "omit" }))
+        .then(function (res) {
+          if (!res.ok) throw new Error("Download failed (HTTP " + res.status + "). Nothing was changed.");
+          return res.arrayBuffer();
+        })
+        .then(function (buf) {
+          return $q.when(M.verifySha256(buf, dl.sha256, window.crypto.subtle));
+        });
+    }
+
+    // The manifest of a solution pack (its name, version, playbooks, bundled installers), read
+    // from the verified zip. Resolves with {error} when the package cannot be verified or read.
+    function packInfo(row) {
+      var dl = row.detail && row.detail.download;
+      if (!dl || !dl.sha256) return $q.when(null);
+      if (!packInfoCache[dl.sha256]) {
+        packInfoCache[dl.sha256] = fetchVerified(dl)
+          .then(function (buf) { return $q.when(W.packManifest(buf)); })
+          .catch(function (err) { return { error: (err && err.message) || "Could not read the package." }; });
+      }
+      return $q.when(packInfoCache[dl.sha256]);
+    }
+
     // Not-installed items are hidden unless the settings or the "Show available" toggle ask for them.
     $scope.showAvailable = $scope.config.showNotInstalled === true;
     function applyFilter() {
@@ -154,6 +200,29 @@
       applyFilter();
     };
 
+    // Common row fields once the installed record and the status are known.
+    function decorate(row, d, installedRec) {
+      row.detail = d;
+      row.installed = installedRec;
+      row.status = row.type === "playbook"
+        ? (installedRec ? "installed" : "not-installed")
+        : M.statusFor(installedRec, row.version);
+      var view = M.statusView(row.status);
+      row.statusLabel = view.label;
+      row.statusTone = view.tone;
+      row.pageUrl = M.itemPageUrl(row.slug);
+      row.downloadUrl = d && d.download ? M.downloadUrl(base(), d.download) : "";
+      return row;
+    }
+
+    // What the install will carry, for the row (shown before the Install click).
+    function previewText(d) {
+      var cols = (d && d.collections) || [];
+      if (!cols.length) return "";
+      var pbs = cols.reduce(function (n, c) { return n + W.workflowsOf(c).length; }, 0);
+      return cols.length + " collection" + (cols.length === 1 ? "" : "s") + ", " + pbs + " playbook" + (pbs === 1 ? "" : "s");
+    }
+
     $scope.refresh = function () {
       $scope.loading = true;
       $scope.error = "";
@@ -161,31 +230,68 @@
         getCatalogJson(base() + "/data/index.json"),
         loadInstalledWidgets(),
         loadInstalledConnectors(),
-        loadByow()
+        loadByow(),
+        loadInstalledPacks(),
+        loadCollectionsOnBox()
       ]).then(function (all) {
         var index = all[0], installed = all[1], connectorRead = all[2] || { ok: false, list: [] };
         var installedConnectors = connectorRead.list;
         $scope.connectorsOk = connectorRead.ok === true;
         $scope.byow = all[3].on === true;
         $scope.customConnectors = all[3].connectors === true;
+        var packs = all[4];
+        var boxCollections = all[5];
         var rows = M.catalogRows(index, $scope.config.types);
         return $q.all(rows.map(function (row) {
           return loadDetail(row.slug).then(function (d) {
-            row.detail = d;
-            row.keyName = row.type === "widget" && d && d.widget ? d.widget.name : null;
-            row.installed = row.type === "widget"
-              ? M.findInstalled(row, installed, row.keyName)
-              : M.findInstalledConnector(d && d.connectors, installedConnectors);
-            row.status = M.statusFor(row.installed, row.version);
-            var view = M.statusView(row.status);
-            row.statusLabel = view.label;
-            row.statusTone = view.tone;
+            row.keyName = null;
+            row.canUpdate = false;
+            row.canUpdateConnector = false;
+            row.canInstall = false;
+            row.canReplace = false;
+            row.depsMissing = [];
+            row.previewText = "";
+            if (row.type === "widget") {
+              row.keyName = d && d.widget ? d.widget.name : null;
+              decorate(row, d, M.findInstalled(row, installed, row.keyName));
+              row.canUpdate = row.status === "update-available";
+              row.canInstall = row.status === "not-installed" && !M.installRefusal(row);
+            } else if (row.type === "connector") {
+              decorate(row, d, M.findInstalledConnector(d && d.connectors, installedConnectors));
+              row.canUpdateConnector = row.status === "update-available" && !M.connectorUpdateRefusal(row, row.installed);
+              row.canInstall = row.status === "not-installed" && !M.installRefusal(row);
+            } else if (row.type === "solution-pack") {
+              row.detail = d;
+              return packInfo(row).then(function (res) {
+                var info = res && !res.error ? res : null;
+                decorate(row, d, info && packs ? W.findPack(packs, info.name) : null);
+                row.packName = info ? info.name : null;
+                row.previewText = info ? info.playbooks.length + " playbook" + (info.playbooks.length === 1 ? "" : "s") : "";
+                row.depsMissing = packs && info ? W.missingPackDeps(d, packs) : [];
+                var bundles = !!info && info.installers.length > 0;
+                row.unknownNote = !packs ? "The box did not answer for its installed packs. Press Refresh."
+                  : res && res.error ? res.error
+                  : bundles ? "This pack bundles connector or widget installers. Import it with the Import Wizard."
+                  : "";
+                var refusedPack = W.packRefusal(row);
+                row.canInstall = !!info && !!packs && row.status === "not-installed" && !row.depsMissing.length && !refusedPack && !bundles;
+                row.canReplace = !!info && !!packs && !!row.installed && !refusedPack && !bundles;
+                return row;
+              });
+            } else if (row.type === "playbook") {
+              var names = ((d && d.collections) || []).map(function (c) { return c.name; });
+              var onBox = !!boxCollections && names.length > 0 && names.every(function (n) {
+                return boxCollections.some(function (b) { return b.name === n; });
+              });
+              decorate(row, d, onBox ? { name: names[0] } : null);
+              row.previewText = previewText(d);
+              row.depsMissing = packs ? W.missingPackDeps(d, packs) : [];
+              row.unknownNote = !boxCollections ? "The box did not answer for its playbook collections. Press Refresh." : "";
+              var refusedPb = W.playbookRefusal(row);
+              row.canInstall = !!boxCollections && !!packs && row.status === "not-installed" && !row.depsMissing.length && !refusedPb;
+              row.canReplace = !!boxCollections && !!packs && !!row.installed && !refusedPb;
+            }
             row.pageUrl = M.itemPageUrl(row.slug);
-            row.downloadUrl = d && d.download ? M.downloadUrl(base(), d.download) : "";
-            row.canUpdate = row.type === "widget" && row.status === "update-available";
-            row.canUpdateConnector = row.type === "connector" && row.status === "update-available"
-              && !M.connectorUpdateRefusal(row, row.installed);
-            row.canInstall = row.status === "not-installed" && !M.installRefusal(row);
             return row;
           });
         })).then(function (done) {
@@ -357,13 +463,232 @@
       });
     }
 
-    // Install a verified package the way pyfsr's JWT path does
-    // (pyfsr api/widgets.py upload + publish):
-    //   1. POST solutionpacks/install?$type=widget&$replace=true, multipart
-    //      "file" as application/gzip (the Content Hub upload). Lands as a draft.
-    //   2. GET widgets/development/<uuid>, then PUT widgets/<uuid> with that
-    //      manifest minus `tree` plus the publish flags (the Publish button).
-    //   3. Poll the box until name+version is live (installed, not a draft).
+    // ---- Solution packs and playbook collections --------------------------
+    // Install (or, with replace, reinstall over) an item that is not on the box,
+    // or the Replace button on one that is. Each type runs pyfsr's route:
+    //   solution pack: verified download, manifest read, dependency and bundled-
+    //     installer checks, multipart upload to the solution-pack installer, the
+    //     import job driven to completion (options generated, schema changes
+    //     refused, trigger), then read back by name and version.
+    //   playbook collection: verified download, envelope read, clash check (replace
+    //     first makes the playbooks public and deletes the clashing collection), each
+    //     collection POSTed as pyfsr import_export does, then read back per playbook count.
+    $scope.installItem = function (row, replace) {
+      if (!row || (row.type !== "solution-pack" && row.type !== "playbook")) return $q.when(false);
+      if (!row.detail || !row.detail.download) return $q.when(false);
+      if (!replace && !row.canInstall) {
+        $scope.progress[row.slug] = row.installed
+          ? "Already installed. Use Replace to install over it. Nothing was changed."
+          : (W.depsRefusal(row.depsMissing) || row.unknownNote || "Nothing was installed.");
+        return $q.when(false);
+      }
+      if (replace && !row.canReplace) return $q.when(false);
+      var run = row.type === "solution-pack" ? installPack(row, !!replace) : installPlaybook(row, !!replace);
+      return run.then(function () {
+        return true;
+      }).catch(function (err) {
+        $scope.progress[row.slug] = (err && err.message) || "Install failed.";
+        return false;
+      });
+    };
+    $scope.askReplace = function (row) { row.replaceAsk = true; };
+    $scope.cancelReplace = function (row) { row.replaceAsk = false; };
+    $scope.confirmReplace = function (row) {
+      row.replaceAsk = false;
+      return $scope.installItem(row, true);
+    };
+
+    function installPack(row, replace) {
+      var dl = row.detail.download;
+      var pkgBuf = null;
+      var manifest = null;
+      $scope.progress[row.slug] = "Downloading " + dl.filename + " from soarshelf...";
+      return fetchVerified(dl)
+        .then(function (buf) {
+          pkgBuf = buf;
+          $scope.progress[row.slug] = "Checking the pack...";
+          return $q.when(W.packManifest(buf));
+        })
+        .then(function (m) {
+          manifest = m;
+          if (manifest.version !== row.version) {
+            throw new Error("soarshelf lists " + row.version + " but the package says " + manifest.version + ". Nothing was installed.");
+          }
+          if (manifest.installers.length) {
+            throw new Error("The pack bundles connector or widget installers (" + manifest.installers.join(", ") +
+              "), which this widget does not install. Import it with the Import Wizard. Nothing was installed.");
+          }
+          return loadInstalledPacks();
+        })
+        .then(function (packs) {
+          if (packs === null) throw new Error("Could not read the installed solution packs. Nothing was changed.");
+          var refusal = W.depsRefusal(W.missingPackDeps(row.detail, packs));
+          if (refusal) throw new Error(refusal);
+          var clash = W.findPack(packs, manifest.name);
+          if (clash && !replace) {
+            throw new Error(manifest.label + " " + clash.version + " is already installed. Use Replace to install over it. Nothing was changed.");
+          }
+          $scope.progress[row.slug] = "Uploading " + dl.filename + " to FortiSOAR...";
+          var fd = new FormData();
+          fd.append("file", new Blob([pkgBuf], { type: "application/gzip" }), dl.filename);
+          return $http.post(W.packUploadUrl(replace), fd, { headers: { "Content-Type": undefined } });
+        })
+        .then(function (resp) {
+          var job = W.jobIdFromInstall(resp.data);
+          if (!job) throw new Error("The box did not return an import job for the pack. Check Content Hub.");
+          $scope.progress[row.slug] = "Importing " + manifest.label + " " + manifest.version + " on FortiSOAR...";
+          return pollPackJob(job, { start: Date.now(), driven: false, tries: 0 });
+        })
+        .then(function () {
+          return loadInstalledPacks().then(function (packs) {
+            var hit = W.findPack(packs, manifest.name);
+            if (!hit || hit.version !== manifest.version) {
+              throw new Error("The pack was imported but the box does not list " + manifest.version + " yet. Check Content Hub.");
+            }
+            return hit;
+          });
+        })
+        .then(function () {
+          $scope.progress[row.slug] = "Installed " + manifest.label + " " + manifest.version + " (" +
+            manifest.playbooks.length + " playbook" + (manifest.playbooks.length === 1 ? "" : "s") + " in the pack).";
+          return $scope.refresh();
+        })
+        .catch(function (err) {
+          var forbidden = err && err.status === 403;
+          if (forbidden) throw new Error("Your account lacks permission to install solution packs on this FortiSOAR.");
+          throw err;
+        });
+    }
+
+    // Poll an import job until it reaches a terminal status (pyfsr wait_for_install).
+    // A job still Draft after 10 s is driven the way pyfsr's _drive_draft drives it.
+    // A 503 while the box restarts for a migrate counts as still importing.
+    function pollPackJob(job, st) {
+      return $http.get(W.jobStatusUrl(job)).then(function (r) { return r.data || {}; }, function (err) {
+        if (err && err.status === 503) return { status: "Importing" };
+        throw err;
+      }).then(function (s) {
+        var status = s.status;
+        if (W.isFailed(status)) {
+          throw new Error("The pack's import failed" + (s.errorMessage ? ": " + s.errorMessage : ".") + " Check Content Hub.");
+        }
+        if (W.isTerminal(status)) return s;
+        if (W.isDraft(status) && !st.driven && Date.now() - st.start >= 10000) {
+          st.driven = true;
+          return driveDraft(job).then(function () { return pollPackJob(job, st); });
+        }
+        if (st.tries >= 150) throw new Error("The pack's import did not finish in time. Check Content Hub.");
+        st.tries += 1;
+        return $timeout(function () {}, 2000).then(function () { return pollPackJob(job, st); });
+      });
+    }
+
+    // Generate the job's options, check them for schema changes, then trigger the run
+    // (pyfsr _drive_draft, with import_config.inspect_changes in front of the trigger).
+    function driveDraft(job) {
+      return $http.get(W.generateOptionsUrl(job)).then(function () {
+        return waitForOptions(job, 0);
+      }).then(function (options) {
+        var refusal = W.risksRefusal(W.inspectChanges(options));
+        if (refusal) {
+          return $http.delete(W.discardJobUrl(job)).catch(function () {}).then(function () { throw new Error(refusal); });
+        }
+        return $http.put(W.triggerUrl(job));
+      });
+    }
+
+    function waitForOptions(job, tries) {
+      return $http.get(W.jobRecordUrl(job)).then(function (r) {
+        var opts = r.data && r.data.options;
+        if (opts && Object.keys(opts).length) return opts;
+        if (tries >= 60) throw new Error("The box did not generate the import options in time. Nothing was imported.");
+        return $timeout(function () {}, 2000).then(function () { return waitForOptions(job, tries + 1); });
+      });
+    }
+
+    function installPlaybook(row, replace) {
+      var dl = row.detail.download;
+      var env = null;
+      var created = [];
+      $scope.progress[row.slug] = "Downloading " + dl.filename + " from soarshelf...";
+      return fetchVerified(dl)
+        .then(function (buf) {
+          env = W.collectionEnvelope(W.decodeText(buf));
+          return loadCollectionsOnBox();
+        })
+        .then(function (list) {
+          if (list === null) throw new Error("Could not read the box's playbook collections. Nothing was changed.");
+          var clashes = W.collectionClashes(env.data, list);
+          if (clashes.length && !replace) {
+            var names = clashes.map(function (c) { return c.name; }).filter(function (n, i, a) { return a.indexOf(n) === i; });
+            throw new Error("Already on this FortiSOAR: " + names.join(", ") + ". Use Replace to install over it. Nothing was changed.");
+          }
+          return loadInstalledPacks().then(function (packs) {
+            if (packs === null) throw new Error("Could not read the installed solution packs. Nothing was changed.");
+            var refusal = W.depsRefusal(W.missingPackDeps(row.detail, packs));
+            if (refusal) throw new Error(refusal);
+            return clashes;
+          });
+        })
+        .then(function (clashes) {
+          return deleteClashes(row, clashes);
+        })
+        .then(function () {
+          // pyfsr import_export: each collection is cleaned, then POSTed bare.
+          return env.data.reduce(function (p, col) {
+            return p.then(function () {
+              $scope.progress[row.slug] = "Creating " + col.name + "...";
+              return $http.post(W.collectionPostUrl(), W.cleanRecord(col)).then(function (r) {
+                created.push({ name: col.name, uuid: (r.data && r.data.uuid) || col.uuid, expected: W.workflowsOf(col).length });
+              });
+            });
+          }, $q.when());
+        })
+        .then(function () {
+          // Read back: each collection is on the box with every playbook it carried.
+          return $q.all(created.map(function (c) {
+            return $http.get(W.collectionDetailUrl(c.uuid)).then(function (r) {
+              var got = W.workflowCount(r.data);
+              if (got !== c.expected) {
+                throw new Error(c.name + " is on the box with " + got + " of " + c.expected + " playbooks. Check Playbooks.");
+              }
+              return got;
+            });
+          }));
+        })
+        .then(function (counts) {
+          var total = counts.reduce(function (a, b) { return a + b; }, 0);
+          $scope.progress[row.slug] = "Installed " + created.length + " collection" + (created.length === 1 ? "" : "s") +
+            ", " + total + " playbook" + (total === 1 ? "" : "s") + ".";
+          return $scope.refresh();
+        })
+        .catch(function (err) {
+          var forbidden = err && err.status === 403;
+          if (forbidden) throw new Error("Your account lacks permission to import playbooks on this FortiSOAR.");
+          throw err;
+        });
+    }
+
+    // Replace: remove the clashing collections first, as pyfsr import_export(replace=True)
+    // does. Private playbooks are made public (best effort), then the collection is hard-deleted.
+    function deleteClashes(row, clashes) {
+      var uuids = clashes.map(function (c) { return c.uuid; }).filter(function (u, i, a) { return u && a.indexOf(u) === i; });
+      return uuids.reduce(function (p, uuid) {
+        return p.then(function () {
+          $scope.progress[row.slug] = "Removing the installed collection before the replace...";
+          return $http.get(W.collectionDetailUrl(uuid)).then(function (r) {
+            return $q.all(W.privatePlaybookUuids(r.data).map(function (wf) {
+              return $http.put(W.workflowUrl(wf), W.workflowPublicBody()).catch(function () {});
+            }));
+          }).catch(function () {}).then(function () {
+            return $http.delete(W.collectionDeleteUrl(uuid));
+          });
+        });
+      }, $q.when());
+    }
+
+    // Install a connector or widget that is not on the box yet (not a replace):
+    // this is the path the Install buttons on those rows use.
     function installWidget(buf, filename, name, version) {
       if (!$scope.byow) return $q.reject(new Error("Build Your Own Widget is off. Nothing was installed."));
       var fd = new FormData();

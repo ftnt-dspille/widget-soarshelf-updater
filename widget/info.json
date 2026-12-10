@@ -2,7 +2,7 @@
   "name": "soarshelfUpdater",
   "title": "Soarshelf Updates",
   "subTitle": "One-line description shown in the widget picker.",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "published_date": 1748908800,
   "releaseNotes": "Install soarshelf widgets and connectors that are not on the box yet (Show not installed, then Install; a new connector install never replaces anything). Connector installs and updates need custom connectors on, as widgets need Build Your Own Widget; the Enable button turns on whichever is off. One-click connector update: verified download (sha256), install with replace, configurations read before and after and reported (kept count, or the names of any that are gone); refused when not installed, no verified package, or not a newer version. Build Your Own Widget can be enabled from the widget (confirm step, system-wide setting, read back before Update is allowed); the notice shows whenever the setting is off; installs like pyfsr (publish + confirm live).",
   "development": true,
