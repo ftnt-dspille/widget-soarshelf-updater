@@ -6,6 +6,7 @@
 // Development Settings and the install route go through $httpBackend. The pure
 // rules are tested in soarshelfModel.test.js.
 const crypto = require("crypto");
+global.TextDecoder = global.TextDecoder || require("util").TextDecoder; // jsdom has none; the pack reader needs it
 
 global.jasmine = global.jasmine || {};
 require("angular");
@@ -13,6 +14,7 @@ require("angular-mocks");
 
 angular.module("cybersponse", []); // eslint-disable-line no-undef
 global.window.soarshelfModel = require("../widget/widgetAssets/js/soarshelfModel.js");
+global.window.soarshelfWizard = require("../widget/widgetAssets/js/soarshelfWizard.js");
 require("../widget/view.controller.js");
 
 const CTRL = "soarshelfUpdater104DevCtrl";
@@ -29,6 +31,8 @@ const INDEX = {
     { slug: "jinja-editor", type: "widget", title: "Jinja editor", version: "1.2.4" },
     { slug: "fortinet-fortiguard-socaas", type: "connector", title: "SOCaaS", version: "1.0.0" },
     { slug: "fortinet-fortiflex", type: "connector", title: "FortiFlex", version: "1.1.0" },
+    { slug: "mini-pack", type: "solution-pack", title: "Mini pack", version: "1.0.0" },
+    { slug: "approve-pb", type: "playbook", title: "Approve pb", version: "1.0.0" },
   ],
 };
 function detailFor(sha) {
@@ -64,8 +68,13 @@ function setup(opts) {
     byow: !!opts.byow,
     flags: Object.assign({ allowCustomConnector: true, allow_ai_agent: true }, opts.devFlags || {}),
     connectorList: opts.connectors || [],
+    packs: opts.packs || [],
+    collections: opts.collections || [],
     configsById: opts.configs || {},
-    calls: { posts: [], puts: [], devGets: [], downloads: [], catalogOpts: [], settingsPuts: [], configGets: [] },
+    calls: { posts: [], puts: [], devGets: [], downloads: [], catalogOpts: [], settingsPuts: [], configGets: [],
+      packUploads: [], collectionPosts: [], deletes: [], workflowPuts: [], generates: [], triggers: [], discards: [] },
+    workflows: opts.workflows || {},
+    jobOptions: opts.jobOptions || null,
   };
   const detail = Object.assign(detailFor(opts.sha || PKG_SHA), opts.extraDetail || {});
   const downloadBytes = opts.downloadBytes || PKG;
@@ -119,18 +128,52 @@ function setup(opts) {
       return [200, { "@id": "/api/3/widgets/" + NEW_UUID, name: "ztpTemplateMap", version: "1.0.1", draft: true, installed: false, tree: [{ x: 1 }] }];
     });
     $httpBackend.whenGET(/\/api\/3\/widgets\?/).respond(() => [200, { "hydra:member": state.widgets }]);
+    // Solution packs and playbook collections on the box (empty unless a case says otherwise).
+    $httpBackend.whenPOST(/\/api\/query\/solutionpacks/).respond(() => [200, { "hydra:member": state.packs || [] }]);
+    // The list only: exact path or query, so the single-collection read below is not answered with the list.
+    $httpBackend.whenGET(/\/api\/3\/workflow_collections(\?|$)/).respond(() => [200, { "hydra:member": state.collections || [] }]);
     $httpBackend.whenPOST(/\/api\/3\/solutionpacks\/install/).respond((method, url, data) => {
       state.calls.posts.push({ url, data });
       if (/\$type=connector/.test(url) && opts.connectorsAfter) state.connectorList = opts.connectorsAfter;
+      if (/\$type=solutionpack/.test(url)) {
+        state.calls.packUploads.push(url);
+        state.packs = [{ uuid: "p-1", name: "miniDemoPack", version: "1.0.0", draft: false }];
+        return [200, { name: "miniDemoPack", version: "1.0.0", importJob: { uuid: "job-1" } }];
+      }
       return [200, { uuid: NEW_UUID, name: "ztpTemplateMap", version: "1.0.1", draft: true }];
     });
+    $httpBackend.whenPOST(/\/api\/3\/workflow_collections$/).respond((method, url, data) => {
+      const body = JSON.parse(data);
+      state.calls.collectionPosts.push(body);
+      state.collections = (state.collections || []).concat([{ uuid: body.uuid, name: body.name }]);
+      state.workflows[body.uuid] = body.workflows || [];
+      return [200, { uuid: body.uuid, name: body.name }];
+    });
+    $httpBackend.whenGET(/\/api\/3\/workflow_collections\/[^?]+\?/).respond((method, url) => {
+      const uuid = decodeURIComponent(url.match(/workflow_collections\/([^?]+)\?/)[1]);
+      return [200, { uuid, workflows: state.workflows[uuid] || [] }];
+    });
+    $httpBackend.whenDELETE(/\/api\/3\/workflow_collections\//).respond((method, url) => {
+      state.calls.deletes.push(url);
+      const uuid = url.match(/workflow_collections\/([^?]+)/)[1];
+      state.collections = (state.collections || []).filter((c) => c.uuid !== uuid);
+      return [200, {}];
+    });
+    $httpBackend.whenPUT(/\/api\/3\/workflows\//).respond((method, url, data) => {
+      state.calls.workflowPuts.push({ url, data: JSON.parse(data) });
+      return [200, {}];
+    });
+    $httpBackend.whenGET(/\/api\/3\/import_jobs\/job-1/).respond(() => [200, { status: opts.jobStatus || "Import Complete", options: state.jobOptions || {} }]);
+    $httpBackend.whenGET(/\/api\/import\/job-1/).respond(() => { state.calls.generates.push(1); return [200, {}]; });
+    $httpBackend.whenPUT(/\/api\/import\/job-1/).respond(() => { state.calls.triggers.push(1); return [200, {}]; });
+    $httpBackend.whenDELETE(/\/api\/3\/import_jobs\/job-1/).respond(() => { state.calls.discards.push(1); return [200, {}]; });
     $httpBackend.whenPUT(/\/api\/3\/widgets\//).respond((method, url, data) => {
       state.calls.puts.push({ url, data: JSON.parse(data) });
       state.widgets = opts.afterInstall || [{ name: "ztpTemplateMap", version: "1.0.1", draft: false }];
       return [200, { name: "ztpTemplateMap", version: "1.0.1", draft: false, installed: true }];
     });
     $scope = _$rootScope_.$new();
-    _$controller_(CTRL, { $scope, config: {} });
+    _$controller_(CTRL, { $scope, config: opts.config || {} });
   });
   return { $scope, $httpBackend, $timeout, state };
 }
@@ -503,5 +546,214 @@ describe("soarshelfUpdater view controller", () => {
     expect(state.calls.posts).toHaveLength(1);
     expect($scope.progress["ztpf-template-map"]).toMatch(/^Installed\./);
     expect($scope.toneOf("ztpf-template-map")).toBe("ok");
+  });
+});
+
+// ---- Solution packs and playbook collections --------------------------------
+// The packaged zip and collection envelope are real bytes: the controller verifies
+// the sha256 and reads them, so the tests exercise the same code the widget runs.
+function zipOf(entries) {
+  const locals = [];
+  const centrals = [];
+  let offset = 0;
+  for (const e of entries) {
+    const name = Buffer.from(e.name, "utf8");
+    const data = Buffer.from(e.data, "utf8");
+    const lh = Buffer.alloc(30);
+    lh.writeUInt32LE(0x04034b50, 0); lh.writeUInt16LE(20, 4);
+    lh.writeUInt32LE(data.length, 18); lh.writeUInt32LE(data.length, 22); lh.writeUInt16LE(name.length, 26);
+    const ch = Buffer.alloc(46);
+    ch.writeUInt32LE(0x02014b50, 0); ch.writeUInt16LE(20, 4); ch.writeUInt16LE(20, 6);
+    ch.writeUInt32LE(data.length, 20); ch.writeUInt32LE(data.length, 24); ch.writeUInt16LE(name.length, 28);
+    ch.writeUInt32LE(offset, 42);
+    locals.push(lh, name, data);
+    centrals.push(ch, name);
+    offset += 30 + name.length + data.length;
+  }
+  const cd = Buffer.concat(centrals);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0); eocd.writeUInt16LE(entries.length, 8); eocd.writeUInt16LE(entries.length, 10);
+  eocd.writeUInt32LE(cd.length, 12); eocd.writeUInt32LE(offset, 16);
+  return Buffer.concat([...locals, cd, eocd]);
+}
+const PACK_BYTES = zipOf([
+  { name: "export_x/info.json", data: JSON.stringify({ name: "miniDemoPack", version: "1.0.0", label: "Mini demo pack" }) },
+  { name: "export_x/playbooks/Mini Demo/Say Hello.json", data: "{}" },
+]);
+const ENVELOPE_BYTES = Buffer.from(JSON.stringify({ type: "workflow_collections", data: [{ name: "Compiler Examples", uuid: "c-ex-1", id: 3,
+  workflows: [{ name: "Confirm", uuid: "w-1", isPrivate: true }, { name: "Second", uuid: "w-2" }] }] }));
+const shaOf = (b) => crypto.createHash("sha256").update(b).digest("hex");
+
+function packDetail(over) {
+  return Object.assign({
+    slug: "mini-pack", type: "solution-pack", title: "Mini pack", version: "1.0.0",
+    download: { path: "/downloads/mini.zip", filename: "mini-1.0.0.zip", sha256: shaOf(PACK_BYTES), bytes: PACK_BYTES.length },
+    collections: [{ name: "Mini Demo", playbooks: [{ name: "Say Hello" }] }],
+    dependencies: { connectors: [], solutionPacks: [], modules: [] },
+  }, over || {});
+}
+function playbookDetail(over) {
+  return Object.assign({
+    slug: "approve-pb", type: "playbook", title: "Approve pb", version: "1.0.0",
+    download: { path: "/downloads/approve.json", filename: "approve-1.0.0.json", sha256: shaOf(ENVELOPE_BYTES), bytes: ENVELOPE_BYTES.length },
+    collections: [{ name: "Compiler Examples", playbooks: [{ name: "Confirm" }, { name: "Second" }] }],
+    dependencies: { connectors: [], solutionPacks: [], modules: [] },
+  }, over || {});
+}
+const TYPES_ALL = { catalogBaseUrl: "https://soarshelf.test", types: ["solution-pack", "playbook"], showNotInstalled: true };
+
+function rowOf($scope, slug) { return $scope.rows.find((r) => r.slug === slug); }
+
+describe("solution packs and playbook collections", () => {
+  test("a pack on the box shows Installed-state and Replace, not Install", async () => {
+    await withSubtle(async () => {
+      const { $scope, $httpBackend } = setup({ config: TYPES_ALL, packs: [{ uuid: "p-1", name: "miniDemoPack", version: "1.0.0", draft: false }],
+        downloadBytes: PACK_BYTES, extraDetail: { "mini-pack": packDetail() } });
+      await ready($httpBackend);
+      const row = rowOf($scope, "mini-pack");
+      expect(row.status).toBe("up-to-date");
+      expect(row.canInstall).toBe(false);
+      expect(row.canReplace).toBe(true);
+      expect(row.previewText).toBe("1 playbook");
+    });
+  });
+
+  test("a pack not on the box installs: solutionpack upload, job to Import Complete, read back", async () => {
+    await withSubtle(async () => {
+      const { $scope, $httpBackend, $timeout, state } = setup({ config: TYPES_ALL, downloadBytes: PACK_BYTES, extraDetail: { "mini-pack": packDetail() } });
+      await ready($httpBackend);
+      const row = rowOf($scope, "mini-pack");
+      expect(row.canInstall).toBe(true);
+      const ok = await settle($scope.installItem(row), $httpBackend, $timeout);
+      expect(ok).toBe(true);
+      expect(state.calls.packUploads).toEqual(["/api/3/solutionpacks/install?$type=solutionpack"]);
+      expect($scope.progress["mini-pack"]).toBe("Installed Mini demo pack 1.0.0 (1 playbook in the pack).");
+      expect(state.calls.triggers).toHaveLength(0);
+    });
+  });
+
+  test("a pack whose manifest names another version than the catalogue is refused before the upload", async () => {
+    await withSubtle(async () => {
+      const bytes = zipOf([{ name: "export_x/info.json", data: JSON.stringify({ name: "miniDemoPack", version: "2.0.0" }) }]);
+      const { $scope, $httpBackend, $timeout, state } = setup({ config: TYPES_ALL, downloadBytes: bytes,
+        extraDetail: { "mini-pack": packDetail({ download: { path: "/downloads/mini.zip", filename: "m.zip", sha256: shaOf(bytes), bytes: bytes.length } }) } });
+      await ready($httpBackend);
+      const row = rowOf($scope, "mini-pack");
+      await settle($scope.installItem(row), $httpBackend, $timeout);
+      expect($scope.progress["mini-pack"]).toMatch(/lists 1\.0\.0 but the package says 2\.0\.0/);
+      expect(state.calls.packUploads).toHaveLength(0);
+    });
+  });
+
+  test("a pack that bundles connector installers is refused at the row, nothing is uploaded", async () => {
+    await withSubtle(async () => {
+      const bytes = zipOf([
+        { name: "export_x/info.json", data: JSON.stringify({ name: "miniDemoPack", version: "1.0.0" }) },
+        { name: "export_x/connectors/x-1.0.0.tgz", data: "tgz" },
+      ]);
+      const { $scope, $httpBackend, $timeout, state } = setup({ config: TYPES_ALL, downloadBytes: bytes,
+        extraDetail: { "mini-pack": packDetail({ download: { path: "/downloads/mini.zip", filename: "m.zip", sha256: shaOf(bytes), bytes: bytes.length } }) } });
+      await ready($httpBackend);
+      const row = rowOf($scope, "mini-pack");
+      expect(row.canInstall).toBe(false);
+      expect(row.unknownNote).toMatch(/bundles connector or widget installers/);
+      await settle($scope.installItem(row), $httpBackend, $timeout);
+      expect(state.calls.packUploads).toHaveLength(0);
+    });
+  });
+
+  test("a pack with a sha256 that does not match is refused at the row, nothing is sent", async () => {
+    await withSubtle(async () => {
+      const { $scope, $httpBackend, state } = setup({ config: TYPES_ALL, downloadBytes: PACK_BYTES,
+        extraDetail: { "mini-pack": packDetail({ download: { path: "/downloads/mini.zip", filename: "m.zip", sha256: "0".repeat(64), bytes: 1 } }) } });
+      await ready($httpBackend);
+      const row = rowOf($scope, "mini-pack");
+      expect(row.canInstall).toBe(false);
+      expect(row.unknownNote).toMatch(/sha256 mismatch/);
+      expect(state.calls.packUploads).toHaveLength(0);
+    });
+  });
+
+  test("a pack that needs a missing solution pack is refused, and the missing pack is named", async () => {
+    await withSubtle(async () => {
+      const { $scope, $httpBackend, $timeout, state } = setup({ config: TYPES_ALL, downloadBytes: PACK_BYTES,
+        extraDetail: { "mini-pack": packDetail({ dependencies: { connectors: [], solutionPacks: [{ name: "fortiEDRPack", version: "1.2.0" }], modules: [] } }) } });
+      await ready($httpBackend);
+      const row = rowOf($scope, "mini-pack");
+      expect(row.canInstall).toBe(false);
+      expect(row.depsMissing).toEqual([{ name: "fortiEDRPack", version: "1.2.0", reason: "missing" }]);
+      await settle($scope.installItem(row), $httpBackend, $timeout);
+      expect(state.calls.packUploads).toHaveLength(0);
+    });
+  });
+
+  test("a pack whose import would change the schema is discarded and never triggered", async () => {
+    await withSubtle(async () => {
+      // Each clock read advances 4 s, so the Draft grace (10 s) passes after a few polls.
+      let t = 1e12;
+      const now = jest.spyOn(Date, "now").mockImplementation(() => (t += 4000));
+      try {
+        const { $scope, $httpBackend, $timeout, state } = setup({ config: TYPES_ALL, downloadBytes: PACK_BYTES, jobStatus: "Draft",
+          jobOptions: { modules: { values: [{ name: "alerts", type: "alerts", changes: [{ field: "tableName", message: "renamed" }] }] } },
+          extraDetail: { "mini-pack": packDetail() } });
+        await ready($httpBackend);
+        const row = rowOf($scope, "mini-pack");
+        await settle($scope.installItem(row), $httpBackend, $timeout);
+        expect($scope.progress["mini-pack"]).toMatch(/would change the schema/);
+        expect(state.calls.triggers).toHaveLength(0);
+        expect(state.calls.discards).toHaveLength(1);
+      } finally {
+        now.mockRestore();
+      }
+    });
+  });
+
+  test("a playbook collection not on the box installs its collection and reads back the playbook count", async () => {
+    await withSubtle(async () => {
+      const { $scope, $httpBackend, $timeout, state } = setup({ config: TYPES_ALL, downloadBytes: ENVELOPE_BYTES, extraDetail: { "approve-pb": playbookDetail() } });
+      await ready($httpBackend);
+      const row = rowOf($scope, "approve-pb");
+      expect(row.status).toBe("not-installed");
+      expect(row.canInstall).toBe(true);
+      await settle($scope.installItem(row), $httpBackend, $timeout);
+      expect(state.calls.collectionPosts).toHaveLength(1);
+      expect(state.calls.collectionPosts[0].id).toBeUndefined();
+      expect($scope.progress["approve-pb"]).toBe("Installed 1 collection, 2 playbooks.");
+    });
+  });
+
+  test("a playbook collection already on the box is refused until Replace; Replace makes its playbooks public and deletes it first", async () => {
+    await withSubtle(async () => {
+      const { $scope, $httpBackend, $timeout, state } = setup({ config: TYPES_ALL, downloadBytes: ENVELOPE_BYTES, extraDetail: { "approve-pb": playbookDetail() },
+        collections: [{ uuid: "c-old", name: "Compiler Examples" }], workflows: { "c-old": [{ uuid: "w-old", isPrivate: true }] } });
+      await ready($httpBackend);
+      const row = rowOf($scope, "approve-pb");
+      expect(row.status).toBe("installed");
+      expect(row.canInstall).toBe(false);
+      expect(row.canReplace).toBe(true);
+      const refused = await settle($scope.installItem(row), $httpBackend, $timeout);
+      expect(refused).toBe(false);
+      expect(state.calls.collectionPosts).toHaveLength(0);
+      expect($scope.progress["approve-pb"]).toMatch(/Already installed\. Use Replace to install over it\. Nothing was changed\./);
+
+      await settle($scope.confirmReplace(row), $httpBackend, $timeout);
+      expect(state.calls.workflowPuts[0].data).toEqual({ isPrivate: false, owners: [] });
+      expect(state.calls.deletes[0]).toContain("c-old?$hardDelete=true");
+      expect(state.calls.collectionPosts).toHaveLength(1);
+      expect($scope.progress["approve-pb"]).toBe("Installed 1 collection, 2 playbooks.");
+    });
+  });
+
+  test("a playbook whose sha256 does not match is refused before anything is sent to the box", async () => {
+    await withSubtle(async () => {
+      const { $scope, $httpBackend, $timeout, state } = setup({ config: TYPES_ALL, downloadBytes: ENVELOPE_BYTES,
+        extraDetail: { "approve-pb": playbookDetail({ download: { path: "/downloads/approve.json", filename: "a.json", sha256: "f".repeat(64), bytes: 1 } }) } });
+      await ready($httpBackend);
+      const row = rowOf($scope, "approve-pb");
+      await settle($scope.installItem(row), $httpBackend, $timeout);
+      expect($scope.progress["approve-pb"]).toMatch(/sha256 mismatch/);
+      expect(state.calls.collectionPosts).toHaveLength(0);
+      expect(state.calls.deletes).toHaveLength(0);
+    });
   });
 });

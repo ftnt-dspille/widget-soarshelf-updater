@@ -74,7 +74,8 @@
     "up-to-date": { label: "Up to date", tone: "ok" },
     "update-available": { label: "Update available", tone: "warn" },
     "installed-newer": { label: "Newer than soarshelf", tone: "info" },
-    "draft": { label: "Draft", tone: "draft" }
+    "draft": { label: "Draft", tone: "draft" },
+    "installed": { label: "Installed", tone: "ok" }
   };
   function statusView(status) {
     return STATUS_LABELS[status] || { label: String(status || ""), tone: "muted" };
