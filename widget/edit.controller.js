@@ -17,7 +17,7 @@
     // Start from the injected config and close with it: a result built from
     // scratch drops wid and the save silently matches nothing.
     $scope.config = angular.extend(
-      { catalogBaseUrl: "https://soarshelf.pages.dev", types: ["widget", "connector"], showNotInstalled: false },
+      { catalogBaseUrl: "https://soarshelf.cse-fortisoar.com", types: ["widget", "connector"], showNotInstalled: false },
       config
     );
     $scope.hasType = function (t) { return $scope.config.types.indexOf(t) !== -1; };

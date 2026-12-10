@@ -378,7 +378,7 @@ describe("soarshelfUpdater view controller", () => {
     await ready($httpBackend);
     const ztp = $scope.rows.find((r) => r.slug === "ztpf-template-map");
     expect(ztp.canUpdate).toBe(true);
-    expect(ztp.downloadUrl).toBe("https://soarshelf.pages.dev/downloads/x.tgz");
+    expect(ztp.downloadUrl).toBe("https://soarshelf.cse-fortisoar.com/downloads/x.tgz");
     await withSubtle(() => settle($scope.update(ztp), $httpBackend, $timeout));
     expect(state.calls.downloads).toHaveLength(0);
     expect(state.calls.posts).toHaveLength(0);
