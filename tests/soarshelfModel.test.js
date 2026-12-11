@@ -176,8 +176,8 @@ describe("install route and publish manifest", () => {
     expect(m.isPublished(list, "ztpTemplateMap", "1.0.2")).toBe(false);
   });
   test("download URL is the catalog base plus the package path", () => {
-    expect(m.downloadUrl("https://soarshelf.pages.dev/", { path: "/downloads/a.tgz" })).toBe("https://soarshelf.pages.dev/downloads/a.tgz");
-    expect(m.downloadUrl("https://soarshelf.pages.dev", null)).toBe("");
+    expect(m.downloadUrl("https://soarshelf.cse-fortisoar.com/", { path: "/downloads/a.tgz" })).toBe("https://soarshelf.cse-fortisoar.com/downloads/a.tgz");
+    expect(m.downloadUrl("https://soarshelf.cse-fortisoar.com", null)).toBe("");
   });
 });
 

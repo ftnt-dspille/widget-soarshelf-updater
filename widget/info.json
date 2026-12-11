@@ -4,7 +4,7 @@
   "subTitle": "One-line description shown in the widget picker.",
   "version": "1.0.5",
   "published_date": 1748908800,
-  "releaseNotes": "Install soarshelf widgets and connectors that are not on the box yet (Show not installed, then Install; a new connector install never replaces anything). Connector installs and updates need custom connectors on, as widgets need Build Your Own Widget; the Enable button turns on whichever is off. One-click connector update: verified download (sha256), install with replace, configurations read before and after and reported (kept count, or the names of any that are gone); refused when not installed, no verified package, or not a newer version. Build Your Own Widget can be enabled from the widget (confirm step, system-wide setting, read back before Update is allowed); the notice shows whenever the setting is off; installs like pyfsr (publish + confirm live).",
+  "releaseNotes": "1.0.5: install solution packs and playbook collections from soarshelf, as well as widgets and connectors. A solution pack installs through the import wizard routes (upload, import job, options, commit, read-back); a playbook collection installs through the workflow collection import (clean, replace, read-back). Every download is checked against the catalogue sha256 first. Refused, with nothing changed: a missing pack dependency, a pack with bundled installers, a sha256 mismatch, a version mismatch, schema changes on the box, and a Replace without confirm. The catalogue is soarshelf.cse-fortisoar.com.",
   "development": true,
   "metadata": {
     "description": "What this widget renders and how it's configured.",
