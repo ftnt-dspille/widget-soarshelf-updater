@@ -2,7 +2,7 @@
   "name": "soarshelfUpdater",
   "title": "Soarshelf Updates",
   "subTitle": "One-line description shown in the widget picker.",
-  "version": "1.0.6",
+  "version": "1.0.7",
   "published_date": 1748908800,
   "releaseNotes": "1.0.5: install solution packs and playbook collections from soarshelf, as well as widgets and connectors. A solution pack installs through the import wizard routes (upload, import job, options, commit, read-back); a playbook collection installs through the workflow collection import (clean, replace, read-back). Every download is checked against the catalogue sha256 first. Refused, with nothing changed: a missing pack dependency, a pack with bundled installers, a sha256 mismatch, a version mismatch, schema changes on the box, and a Replace without confirm. The catalogue is soarshelf.cse-fortisoar.com.",
   "development": true,

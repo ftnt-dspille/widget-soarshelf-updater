@@ -16,11 +16,11 @@
 (function () {
   angular
     .module("cybersponse")
-    .controller("soarshelfUpdater106DevCtrl", soarshelfUpdater106DevCtrl);
+    .controller("soarshelfUpdater107DevCtrl", soarshelfUpdater107DevCtrl);
 
-  soarshelfUpdater106DevCtrl.$inject = ["$scope", "$http", "$q", "$timeout", "config"];
+  soarshelfUpdater107DevCtrl.$inject = ["$scope", "$http", "$q", "$timeout", "config"];
 
-  function soarshelfUpdater106DevCtrl($scope, $http, $q, $timeout, config) {
+  function soarshelfUpdater107DevCtrl($scope, $http, $q, $timeout, config) {
     var M = (typeof window !== "undefined" && window.soarshelfModel) || {};
     var W = (typeof window !== "undefined" && window.soarshelfWizard) || {};
     var defaults = { catalogBaseUrl: M.DEFAULT_CATALOG_BASE, types: ["widget", "connector"], showNotInstalled: false };
