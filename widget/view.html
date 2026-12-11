@@ -3,125 +3,534 @@
 <script src="soarshelfUpdater-1.0.5/widgetAssets/js/soarshelfModel.js"></script>
 <script src="soarshelfUpdater-1.0.5/widgetAssets/js/soarshelfWizard.js"></script>
 <style>
-.su{--su-bg:#14181f;--su-card:#1d232d;--su-line:#2e3847;--su-text:#e6eaf0;--su-mute:#8b97a8;--su-focus:#4aa3ff;
-  --su-ok:#35c4a6;--su-warn:#ffb454;--su-info:#5fa8ff;--su-draft:#b78cff;--su-err:#ff7b72;
-  color:var(--su-text);background:var(--su-bg);padding:12px;border-radius:6px;font-size:13px}
-.su *{box-sizing:border-box}
-.su-head{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-bottom:8px}
-.su-title{font-size:16px;font-weight:600;margin:0}
-.su-summary{color:var(--su-mute);margin-bottom:8px}
-.su-summary b{color:var(--su-text);font-weight:600}
-.su-table{width:100%;border-collapse:collapse}
-.su-table th{color:var(--su-mute);font-weight:500;text-align:left;border-bottom:1px solid var(--su-line);padding:6px 8px}
-.su-table td{border-bottom:1px solid var(--su-line);padding:6px 8px;vertical-align:middle}
-.su-table a{color:var(--su-info)}
-.su-badge{display:inline-block;border-radius:10px;padding:2px 9px;font-size:12px;border:1px solid currentColor;white-space:nowrap}
-.su-badge.warn{color:var(--su-warn)}.su-badge.ok{color:var(--su-ok)}.su-badge.info{color:var(--su-info)}
-.su-badge.draft{color:var(--su-draft)}.su-badge.muted{color:var(--su-mute)}
-.su-btn{border:1px solid var(--su-focus);background:#2a4266;color:var(--su-text);border-radius:4px;padding:3px 12px;cursor:pointer}
-.su-btn:hover{background:#3a80ea;border-color:#6aa5ff}
-.su-btn:disabled{opacity:.5;cursor:default}
-.su-btn:focus-visible,.su-link:focus-visible{outline:2px solid var(--su-focus);outline-offset:1px}
-.su-btn.ghost{background:var(--su-card);border-color:var(--su-line);color:var(--su-text)}
-.su-btn.ghost:hover{background:#2b3547;border-color:var(--su-focus)}
-.su-muted{color:var(--su-mute)}
-.su-link{color:var(--su-info);text-decoration:none}
-.su-link:hover{text-decoration:underline}
-.su-progress{display:inline-block;margin-left:6px;font-size:12px}
-.su-progress.ok{color:var(--su-ok)}.su-progress.busy{color:var(--su-mute)}.su-progress.error{color:var(--su-err)}
-.su-notice{border-radius:4px;padding:6px 10px;margin-bottom:8px;background:#1f3350}
-.su-notice.warn{background:#3b2f17}
-.su-error{color:var(--su-err);margin-bottom:8px}
-.su-byow-action{margin-top:6px}
-.su-byow-confirm{margin-top:6px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+/* Copyright start
+   MIT License
+   Copyright (c) 2026 Your Team
+   Copyright end */
+.soarshelf-updater {
+  --soar-bg: var(--default-body-bg-color, #111317);
+  --soar-fg: var(--font-primary-color, #eceef2);
+  --bg-0: var(--soar-bg);
+  --bg-1: color-mix(in srgb, var(--soar-fg) 4%, var(--soar-bg));
+  --bg-2: color-mix(in srgb, var(--soar-fg) 7%, var(--soar-bg));
+  --bg-3: color-mix(in srgb, var(--soar-fg) 11%, var(--soar-bg));
+  --surface: var(--bg-1);
+  --surface-hi: var(--bg-3);
+  --line: color-mix(in srgb, var(--soar-fg) 11%, var(--soar-bg));
+  --border: var(--line);
+  --border-hi: color-mix(in srgb, var(--soar-fg) 17%, var(--soar-bg));
+  --wash: color-mix(in srgb, var(--soar-fg) 6%, transparent);
+  --wash-lo: color-mix(in srgb, var(--soar-fg) 3%, transparent);
+  --text: var(--soar-fg);
+  --text-dim: color-mix(in srgb, var(--soar-fg) 78%, var(--soar-bg));
+  --text-faint: color-mix(in srgb, var(--soar-fg) 70%, var(--soar-bg));
+  --accent: var(--active-color, #14b8a6);
+  --accent-text: color-mix(in srgb, var(--accent) 62%, var(--soar-fg));
+  --accent-dim: color-mix(in srgb, var(--accent) 14%, transparent);
+  --accent-line: color-mix(in srgb, var(--accent) 30%, transparent);
+  --ok: #22c55e;   --warn: #fb923c;   --bad: #ef4444;   --info: #06b6d4;
+  --ok-dim: color-mix(in srgb, var(--ok) 14%, transparent);
+  --warn-dim: color-mix(in srgb, var(--warn) 14%, transparent);
+  --bad-dim: color-mix(in srgb, var(--bad) 14%, transparent);
+  --bad-line: color-mix(in srgb, var(--bad) 30%, transparent);
+  --info-dim: color-mix(in srgb, var(--info) 14%, transparent);
+  --ok-text: color-mix(in srgb, var(--ok) 60%, var(--soar-fg));
+  --warn-text: color-mix(in srgb, var(--warn) 70%, var(--soar-fg));
+  --bad-text: color-mix(in srgb, var(--bad) 60%, var(--soar-fg));
+  --info-text: color-mix(in srgb, var(--info) 60%, var(--soar-fg));
+  --radius: 8px; --radius-sm: 6px;
+  position: relative;
+  font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-size: 13px; line-height: 1.55; color: var(--text); background: var(--bg-0);
+  -webkit-font-smoothing: antialiased;
+  padding: 24px 26px; border-radius: var(--radius); max-width: 100%; overflow-x: hidden;
+}
+.soarshelf-updater *, .soarshelf-updater *::before, .soarshelf-updater *::after { box-sizing: border-box; }
+.soarshelf-updater p, .soarshelf-updater li, .soarshelf-updater td, .soarshelf-updater th,
+.soarshelf-updater label, .soarshelf-updater h1, .soarshelf-updater h2, .soarshelf-updater h3,
+.soarshelf-updater h4 { color: inherit; }
+
+/* Icons: CSS masks on currentColor */
+.soarshelf-updater .ic { display: inline-block; flex: none; width: 14px; height: 14px; vertical-align: -2px;
+  background-color: currentColor; -webkit-mask: var(--ic) center / contain no-repeat; mask: var(--ic) center / contain no-repeat; }
+.soarshelf-updater .ic-refresh { --ic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 12a9 9 0 1 1-2.6-6.4L21 8'/%3E%3Cpath d='M21 3v5h-5'/%3E%3C/svg%3E"); }
+.soarshelf-updater .ic-search { --ic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E"); }
+.soarshelf-updater .ic-list { --ic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01'/%3E%3C/svg%3E"); }
+.soarshelf-updater .ic-grid { --ic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='3' width='7' height='7'/%3E%3Crect x='14' y='3' width='7' height='7'/%3E%3Crect x='3' y='14' width='7' height='7'/%3E%3Crect x='14' y='14' width='7' height='7'/%3E%3C/svg%3E"); }
+.soarshelf-updater .ic-alert { --ic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 9v4M12 17h.01'/%3E%3Cpath d='M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z'/%3E%3C/svg%3E"); }
+.soarshelf-updater .ic-close { --ic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M18 6 6 18M6 6l12 12'/%3E%3C/svg%3E"); }
+.soarshelf-updater .ic-external { --ic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14 3h7v7M10 14 21 3M21 14v7H3V3h7'/%3E%3C/svg%3E"); }
+.soarshelf-updater .ic-left { --ic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m15 18-6-6 6-6'/%3E%3C/svg%3E"); }
+.soarshelf-updater .ic-right { --ic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9 18 6-6-6-6'/%3E%3C/svg%3E"); }
+.soarshelf-updater .ic-box { --ic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 8 12 3 3 8v8l9 5 9-5z'/%3E%3Cpath d='M3 8l9 5 9-5M12 13v8'/%3E%3C/svg%3E"); }
+.soarshelf-updater .ic-sort { --ic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 4v16M3 8l4-4 4 4M17 20V4M13 16l4 4 4-4'/%3E%3C/svg%3E"); }
+
+/* Header */
+.soarshelf-updater .su-header { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; margin-bottom: 20px; }
+.soarshelf-updater .su-title { display: flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 700; letter-spacing: -0.01em; }
+.soarshelf-updater .su-title-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+.soarshelf-updater .su-header-actions { display: flex; align-items: center; gap: 12px; }
+.soarshelf-updater .su-stamp { font-size: 11px; color: var(--text-faint); }
+.soarshelf-updater .su-stamp.busy { opacity: .6; }
+
+/* Buttons */
+.soarshelf-updater .su-btn { display: inline-flex; align-items: center; gap: 5px; font: inherit; font-size: 11.5px; font-weight: 500; padding: 5px 11px; border-radius: 7px; border: 1px solid var(--border-hi); background: var(--surface); color: var(--text); cursor: pointer; white-space: nowrap; transition: all .15s; }
+.soarshelf-updater .su-btn:hover:not([disabled]) { background: var(--surface-hi); border-color: var(--text-faint); }
+.soarshelf-updater .su-btn[disabled] { opacity: .5; cursor: not-allowed; }
+.soarshelf-updater .su-btn.primary { background: var(--accent-dim); border-color: var(--accent-line); color: var(--accent-text); font-weight: 600; }
+.soarshelf-updater .su-btn.primary:hover:not([disabled]) { background: var(--accent-line); }
+.soarshelf-updater .su-btn.danger { background: var(--bad-dim); border-color: var(--bad-line); color: var(--bad-text); }
+.soarshelf-updater .su-btn.ghost { border-color: transparent; background: none; color: var(--text-faint); padding: 4px 6px; }
+.soarshelf-updater .su-btn.ghost:hover:not([disabled]) { color: var(--text); }
+.soarshelf-updater .su-btn:focus-visible, .soarshelf-updater .su-row:focus-visible,
+.soarshelf-updater .su-card:focus-visible, .soarshelf-updater .su-chip:focus-visible,
+.soarshelf-updater .su-seg button:focus-visible, .soarshelf-updater .su-search-input:focus-visible,
+.soarshelf-updater .su-shot:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* KPI tiles */
+.soarshelf-updater .su-kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-bottom: 20px; }
+.soarshelf-updater .su-kpi { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; transition: border-color .2s; }
+.soarshelf-updater .su-kpi:hover { border-color: var(--border-hi); }
+.soarshelf-updater .su-kpi-label { font-size: 11px; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.06em; font-weight: 500; }
+.soarshelf-updater .su-kpi-value { font-size: 26px; font-weight: 700; margin-top: 4px; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+.soarshelf-updater .su-kpi-sub { font-size: 11px; color: var(--text-faint); margin-top: 2px; }
+
+/* Notices and banners */
+.soarshelf-updater .su-notice { display: flex; flex-direction: column; gap: 8px; font-size: 12.5px; color: var(--text-dim); background: var(--warn-dim); border: 1px solid color-mix(in srgb, var(--warn) 30%, transparent); border-radius: var(--radius-sm); padding: 10px 14px; margin-bottom: 16px; }
+.soarshelf-updater .su-notice-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.soarshelf-updater .su-error { display: flex; align-items: center; gap: 8px; color: var(--bad-text); font-size: 13px; padding: 12px 14px; background: var(--bad-dim); border: 1px solid var(--bad-line); border-radius: var(--radius-sm); margin-bottom: 16px; }
+.soarshelf-updater .su-error-msg { flex: 1; }
+.soarshelf-updater .su-muted { color: var(--text-faint); }
+
+/* Toolbar: search, sort, view mode, chips */
+.soarshelf-updater .su-toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 12px; }
+.soarshelf-updater .su-search { position: relative; flex: 1 1 260px; min-width: 200px; margin: 0; }
+.soarshelf-updater .su-search .ic { position: absolute; left: 11px; top: 50%; margin-top: -7px; color: var(--text-faint); }
+.soarshelf-updater .su-search-input { width: 100%; font: inherit; font-size: 12.5px; color: var(--text); background: var(--bg-0); border: 1px solid var(--border-hi); border-radius: 8px; padding: 7px 10px 7px 32px; }
+.soarshelf-updater .su-search-input::placeholder { color: var(--text-faint); }
+.soarshelf-updater .su-search-input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 15%, transparent); }
+.soarshelf-updater .su-select { font: inherit; font-size: 12px; color: var(--text); background: var(--bg-0); border: 1px solid var(--border-hi); border-radius: 8px; padding: 6px 8px; }
+.soarshelf-updater .su-select:focus { outline: none; border-color: var(--accent); }
+.soarshelf-updater .su-seg { display: inline-flex; gap: 2px; padding: 3px; background: var(--surface); border: 1px solid var(--border); border-radius: 9px; }
+.soarshelf-updater .su-seg button { display: inline-flex; align-items: center; gap: 6px; font: inherit; font-size: 12px; font-weight: 500; padding: 5px 10px; background: none; border: none; border-radius: 6px; color: var(--text-dim); cursor: pointer; }
+.soarshelf-updater .su-seg button.on { background: var(--surface-hi); color: var(--text); }
+.soarshelf-updater .su-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 14px; }
+.soarshelf-updater .su-chips-label { font-size: 10.5px; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.05em; font-weight: 500; margin-right: 4px; min-width: 46px; }
+.soarshelf-updater .su-chip { display: inline-flex; align-items: center; gap: 6px; font: inherit; font-size: 12px; padding: 4px 11px; border-radius: 999px; border: 1px solid var(--border-hi); background: var(--surface); color: var(--text-dim); cursor: pointer; transition: all .15s; }
+.soarshelf-updater .su-chip:hover { color: var(--text); }
+.soarshelf-updater .su-chip.on { background: var(--accent-dim); border-color: var(--accent-line); color: var(--accent-text); }
+.soarshelf-updater .su-chip-n { font-size: 10.5px; font-variant-numeric: tabular-nums; color: var(--text-faint); }
+.soarshelf-updater .su-chip.on .su-chip-n { color: var(--accent-text); }
+.soarshelf-updater .su-chip-clear { border: none; background: none; color: var(--text-faint); font: inherit; font-size: 12px; cursor: pointer; text-decoration: underline; padding: 4px 6px; }
+
+/* Table */
+.soarshelf-updater .su-table-wrap { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow-x: auto; }
+.soarshelf-updater table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.soarshelf-updater thead th { text-align: left; padding: 0; color: var(--text-dim); font-weight: 500; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.05em; background: var(--wash-lo); border-bottom: 1px solid var(--border); }
+.soarshelf-updater thead th.num, .soarshelf-updater td.num { text-align: right; }
+.soarshelf-updater .su-sort { display: inline-flex; align-items: center; gap: 4px; width: 100%; font: inherit; font-size: 10.5px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.05em; color: inherit; background: none; border: none; padding: 11px 16px; cursor: pointer; }
+.soarshelf-updater th.num .su-sort { justify-content: flex-end; }
+.soarshelf-updater .su-sort:hover { color: var(--text); }
+.soarshelf-updater .su-sort .ic { width: 10px; height: 10px; opacity: .45; }
+.soarshelf-updater th[aria-sort="ascending"] .su-sort .ic, .soarshelf-updater th[aria-sort="descending"] .su-sort .ic { opacity: 1; color: var(--accent-text); }
+.soarshelf-updater tbody td { padding: 11px 16px; border-bottom: 1px solid var(--wash-lo); font-variant-numeric: tabular-nums; vertical-align: middle; }
+.soarshelf-updater tbody tr:last-child td { border-bottom: none; }
+.soarshelf-updater .su-row { cursor: pointer; }
+.soarshelf-updater .su-row:hover td { background: var(--wash-lo); }
+.soarshelf-updater .su-row.active td { background: var(--accent-dim); }
+.soarshelf-updater .su-name { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.soarshelf-updater .su-thumb { width: 26px; height: 26px; border-radius: 6px; object-fit: contain; flex: none; background: var(--bg-2); }
+.soarshelf-updater .su-name-text { min-width: 0; }
+.soarshelf-updater .su-truncate { display: block; max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.soarshelf-updater .su-sub { font-size: 12px; color: var(--text-dim); max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.soarshelf-updater .su-type { font-size: 12px; color: var(--text-dim); white-space: nowrap; }
+.soarshelf-updater .su-ver { font-family: "SF Mono", "Fira Code", monospace; font-size: 12px; color: var(--text-dim); }
+
+/* Cards */
+.soarshelf-updater .su-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px; }
+.soarshelf-updater .su-card { display: flex; flex-direction: column; gap: 6px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; cursor: pointer; transition: border-color .2s; min-width: 0; }
+.soarshelf-updater .su-card:hover { border-color: var(--border-hi); }
+.soarshelf-updater .su-card-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.soarshelf-updater .su-card-icon { width: 36px; height: 36px; border-radius: 9px; display: flex; align-items: center; justify-content: center; background: var(--accent-dim); color: var(--accent-text); overflow: hidden; flex: none; }
+.soarshelf-updater .su-card-icon img { width: 100%; height: 100%; object-fit: contain; }
+.soarshelf-updater .su-card-title { font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.soarshelf-updater .su-card-type { font-size: 11px; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.05em; }
+.soarshelf-updater .su-card-versions { font-size: 12px; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.soarshelf-updater .su-card-versions b { color: var(--text); font-weight: 600; font-family: "SF Mono", "Fira Code", monospace; font-size: 11.5px; }
+.soarshelf-updater .su-card-summary { font-size: 12px; color: var(--text-faint); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* Badges */
+.soarshelf-updater .su-badge { display: inline-flex; align-items: center; gap: 4px; font-size: 10.5px; font-weight: 500; padding: 3px 9px; border-radius: 999px; background: var(--wash); color: var(--text-dim); white-space: nowrap; }
+.soarshelf-updater .su-badge::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; opacity: .7; }
+.soarshelf-updater .su-badge.ok { background: var(--ok-dim); color: var(--ok-text); }
+.soarshelf-updater .su-badge.warn { background: var(--warn-dim); color: var(--warn-text); }
+.soarshelf-updater .su-badge.info, .soarshelf-updater .su-badge.draft { background: var(--info-dim); color: var(--info-text); }
+.soarshelf-updater .su-badge.muted { background: var(--wash); color: var(--text-dim); }
+
+/* States */
+.soarshelf-updater .su-loading { display: flex; align-items: center; justify-content: center; gap: 10px; color: var(--text-dim); font-size: 13px; padding: 40px 0; }
+.soarshelf-updater .su-spinner { width: 14px; height: 14px; border: 2px solid var(--border-hi); border-top-color: var(--accent); border-radius: 50%; animation: su-spin .7s linear infinite; }
+.soarshelf-updater .su-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; color: var(--text-faint); font-size: 13px; padding: 36px 0; text-align: center; }
+.soarshelf-updater .su-empty .ic { width: 26px; height: 26px; opacity: .45; }
+.soarshelf-updater .su-empty-cta { margin-top: 6px; display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+@keyframes su-spin { to { transform: rotate(360deg); } }
+
+/* Action feedback and refusals */
+.soarshelf-updater .su-progress { font-size: 12px; color: var(--text-dim); padding: 9px 12px; border-radius: var(--radius-sm); background: var(--wash); margin-top: 10px; }
+.soarshelf-updater .su-progress.ok { background: var(--ok-dim); color: var(--ok-text); }
+.soarshelf-updater .su-progress.error { background: var(--bad-dim); color: var(--bad-text); }
+.soarshelf-updater .su-refusal { font-size: 12px; color: var(--bad-text); background: var(--bad-dim); border: 1px solid var(--bad-line); border-radius: var(--radius-sm); padding: 9px 12px; margin-top: 10px; }
+.soarshelf-updater .su-note { font-size: 12px; color: var(--text-dim); margin-top: 10px; }
+.soarshelf-updater .su-replace { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 12px; color: var(--text-dim); }
+
+/* Detail drawer (absolutely positioned inside the widget root) */
+.soarshelf-updater .su-scrim { position: absolute; inset: 0; background: color-mix(in srgb, var(--soar-bg) 55%, transparent); z-index: 10; }
+.soarshelf-updater .su-drawer { position: absolute; top: 0; right: 0; bottom: 0; width: min(580px, 100%); z-index: 11; background: var(--soar-bg); border-left: 1px solid var(--border-hi); display: flex; flex-direction: column; box-shadow: -8px 0 24px color-mix(in srgb, var(--soar-bg) 70%, transparent); outline: none; }
+.soarshelf-updater .su-drawer-head { display: flex; gap: 12px; align-items: flex-start; padding: 18px 20px 14px; border-bottom: 1px solid var(--border); }
+.soarshelf-updater .su-drawer-head .su-card-icon { width: 44px; height: 44px; }
+.soarshelf-updater .su-drawer-titles { flex: 1; min-width: 0; }
+.soarshelf-updater .su-drawer-title { font-size: 17px; font-weight: 700; letter-spacing: -0.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.soarshelf-updater .su-drawer-meta { font-size: 12px; color: var(--text-dim); margin-top: 3px; display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
+.soarshelf-updater .su-drawer-body { flex: 1; overflow-y: auto; padding: 16px 20px 24px; }
+.soarshelf-updater .su-section { margin-bottom: 22px; }
+.soarshelf-updater .su-section-title { font-size: 10.5px; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.05em; font-weight: 500; margin-bottom: 8px; }
+.soarshelf-updater .su-kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; font-size: 12.5px; margin: 0; }
+.soarshelf-updater .su-kv dt { color: var(--text-dim); }
+.soarshelf-updater .su-kv dd { margin: 0; font-variant-numeric: tabular-nums; font-family: "SF Mono", "Fira Code", monospace; font-size: 12px; }
+.soarshelf-updater .su-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.soarshelf-updater .su-link { color: var(--accent-text); text-decoration: none; font-size: 12px; display: inline-flex; align-items: center; gap: 4px; }
+.soarshelf-updater .su-link:hover { text-decoration: underline; }
+.soarshelf-updater .su-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.soarshelf-updater .su-tag { font-size: 11px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border-hi); color: var(--text-dim); }
+.soarshelf-updater .su-prose { font-size: 12.5px; color: var(--text); }
+.soarshelf-updater .su-prose p { margin: 0 0 8px; }
+.soarshelf-updater .su-prose ul { margin: 0 0 8px; padding-left: 18px; }
+.soarshelf-updater .su-prose li { margin: 2px 0; }
+.soarshelf-updater .su-code { font-family: "SF Mono", "Fira Code", monospace; font-size: 11.5px; background: var(--bg-2); border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; white-space: pre-wrap; overflow-x: auto; margin: 0 0 8px; }
+.soarshelf-updater .su-subhead { font-size: 12.5px; font-weight: 600; margin: 12px 0 4px; }
+.soarshelf-updater .su-list { list-style: none; margin: 0; padding: 0; }
+.soarshelf-updater .su-list li { padding: 8px 0; border-bottom: 1px solid var(--wash-lo); font-size: 12.5px; }
+.soarshelf-updater .su-list li:last-child { border-bottom: none; }
+.soarshelf-updater .su-gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.soarshelf-updater .su-shot { background: var(--bg-2); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 0; cursor: zoom-in; overflow: hidden; text-align: left; display: flex; flex-direction: column; font: inherit; color: inherit; }
+.soarshelf-updater .su-shot:hover { border-color: var(--border-hi); }
+.soarshelf-updater .su-shot img { width: 100%; height: 96px; object-fit: cover; object-position: top; display: block; }
+.soarshelf-updater .su-shot span { font-size: 11.5px; color: var(--text-dim); padding: 6px 8px; }
+
+/* Lightbox (inside the widget root) */
+.soarshelf-updater .su-lightbox { position: absolute; inset: 0; z-index: 20; background: color-mix(in srgb, var(--soar-bg) 92%, transparent); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 24px; }
+.soarshelf-updater .su-lightbox img { max-width: 100%; max-height: calc(100% - 70px); border-radius: var(--radius-sm); border: 1px solid var(--border-hi); background: var(--bg-1); }
+.soarshelf-updater .su-lightbox-bar { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--text-dim); }
+.soarshelf-updater .su-lightbox-close { position: absolute; top: 14px; right: 14px; }
+
+@media (max-width: 900px) {
+  .soarshelf-updater .su-kpis { grid-template-columns: repeat(2, 1fr); }
+}
 </style>
-<div class="su soarshelf-updater" data-testid="soarshelf-updater-root">
-  <div class="su-head">
-    <h3 class="su-title" data-testid="soarshelf-updater-title">Soarshelf Updates</h3>
-    <button type="button" class="su-btn ghost" data-testid="su-toggle-available" ng-click="toggleAvailable()" ng-if="availableCount">{{ showAvailable ? 'Hide' : 'Show' }} {{ availableCount }} not installed</button>
-    <button type="button" class="su-btn ghost" data-testid="su-refresh" ng-click="refresh()" ng-disabled="loading">Refresh</button>
-  </div>
-  <div class="su-summary" data-testid="su-summary" ng-if="!loading && !error && rows.length">
-    <b>{{ counts.installed }}</b> installed from soarshelf
-    &middot; <b>{{ counts.updates }}</b> update{{ counts.updates === 1 ? '' : 's' }} available
-    <span ng-if="catalogReadAt">&middot; catalog read {{ catalogReadAt }}</span>
-  </div>
-  <div class="su-notice warn" data-testid="su-byow-notice" ng-if="!loading && !error && (!byow || !customConnectors) && rows.length">
-    <span ng-if="!byow && !customConnectors">Build Your Own Widget and custom connectors are off on this FortiSOAR, so widgets and connectors cannot be installed or updated here</span>
-    <span ng-if="!byow && customConnectors">Build Your Own Widget is off on this FortiSOAR, so widgets cannot be installed or updated here</span>
-    <span ng-if="byow && !customConnectors">Custom connectors are off on this FortiSOAR, so connectors cannot be installed or updated here</span>
-    (System Configuration &gt; Advanced Development Features). Turn {{ (!byow && !customConnectors) ? 'them' : 'it' }} on below, or download the package from soarshelf.
-    <div class="su-byow-action" ng-if="!byowConfirming">
-      <button type="button" class="su-btn" data-testid="su-byow-enable" ng-click="askEnableByow()" ng-disabled="byowBusy">Enable {{ !byow && !customConnectors ? 'Build Your Own Widget and custom connectors' : (!byow ? 'Build Your Own Widget' : 'custom connectors') }}</button>
-    </div>
-    <div class="su-byow-confirm" ng-if="byowConfirming" data-testid="su-byow-confirm">
-      <span>This turns on {{ !byow && !customConnectors ? 'Build Your Own Widget and custom connectors' : (!byow ? 'Build Your Own Widget' : 'custom connectors') }} for the whole FortiSOAR system (a system-wide setting). Other development settings are not changed.</span>
-      <button type="button" class="su-btn" data-testid="su-byow-confirm-yes" ng-click="enableByow()" ng-disabled="byowBusy">Turn it on</button>
-      <button type="button" class="su-btn ghost" data-testid="su-byow-confirm-no" ng-click="cancelEnableByow()" ng-disabled="byowBusy">Cancel</button>
+<div class="soarshelf-updater" data-testid="soarshelf-updater-root">
+  <div class="su-header">
+    <div class="su-title" data-testid="soarshelf-updater-title"><span class="su-title-dot" aria-hidden="true"></span>Soarshelf Updates</div>
+    <div class="su-header-actions">
+      <span class="su-stamp" data-testid="su-stamp" ng-class="{busy: loading}" ng-if="catalogReadAt">Catalogue read {{ catalogReadAt }}</span>
+      <button type="button" class="su-btn" data-testid="su-refresh" ng-click="refresh()" ng-disabled="loading">
+        <i class="ic ic-refresh" aria-hidden="true"></i>Refresh
+      </button>
     </div>
   </div>
-  <div class="su-error" data-testid="su-byow-error" ng-if="byowError">{{ byowError }}</div>
-  <div class="su-notice warn" data-testid="su-connectors-unknown" ng-if="!loading && !connectorsOk">
-    The box did not answer for its connectors, so connector rows may be missing. Press Refresh.
+
+  <div class="su-kpis" ng-if="!loading && !error && allRows.length" data-testid="su-kpis">
+    <div class="su-kpi" data-testid="su-kpi-installed">
+      <div class="su-kpi-label">Installed from soarshelf</div>
+      <div class="su-kpi-value">{{ counts.installed }}</div>
+      <div class="su-kpi-sub">of the types you chose</div>
+    </div>
+    <div class="su-kpi" data-testid="su-kpi-updates">
+      <div class="su-kpi-label">Updates available</div>
+      <div class="su-kpi-value">{{ counts.updates }}</div>
+      <div class="su-kpi-sub">newer on soarshelf</div>
+    </div>
+    <div class="su-kpi" data-testid="su-kpi-available">
+      <div class="su-kpi-label">Not installed</div>
+      <div class="su-kpi-value">{{ statusCounts.notInstalled }}</div>
+      <div class="su-kpi-sub">on soarshelf, not on this box</div>
+    </div>
   </div>
-  <div class="su-muted" ng-if="loading">Loading...</div>
-  <div class="su-error" data-testid="su-error" ng-if="error">{{ error }}</div>
-  <div class="su-muted" data-testid="su-empty" ng-if="!loading && !error && rows.length === 0">
-    Nothing from soarshelf is installed on this FortiSOAR yet.
+
+  <div class="su-notice" data-testid="su-byow-notice" ng-if="!loading && !error && allRows.length && (!byow || !customConnectors)">
+    <span ng-if="!byow && !customConnectors">Build Your Own Widget and custom connectors are off on this FortiSOAR, so widgets and connectors cannot be installed or updated here.</span>
+    <span ng-if="!byow && customConnectors">Build Your Own Widget is off on this FortiSOAR, so widgets cannot be installed or updated here.</span>
+    <span ng-if="byow && !customConnectors">Custom connectors are off on this FortiSOAR, so connectors cannot be installed or updated here.</span>
+    <span class="su-muted">Turn it on in System Configuration &gt; Advanced Development Features, or use the button here. Other development settings are not changed.</span>
+    <div class="su-notice-actions" ng-if="!byowConfirming">
+      <button type="button" class="su-btn primary" data-testid="su-byow-enable" ng-click="askEnableByow()" ng-disabled="byowBusy">Enable {{ !byow && !customConnectors ? 'Build Your Own Widget and custom connectors' : (!byow ? 'Build Your Own Widget' : 'custom connectors') }}</button>
+    </div>
+    <div class="su-notice-actions" ng-if="byowConfirming" data-testid="su-byow-confirm">
+      <span>This turns on {{ !byow && !customConnectors ? 'Build Your Own Widget and custom connectors' : (!byow ? 'Build Your Own Widget' : 'custom connectors') }} for the whole FortiSOAR system (a system-wide setting).</span>
+      <button type="button" class="su-btn primary" data-testid="su-byow-confirm-yes" ng-click="enableByow()" ng-disabled="byowBusy">Turn it on</button>
+      <button type="button" class="su-btn" data-testid="su-byow-confirm-no" ng-click="cancelEnableByow()" ng-disabled="byowBusy">Cancel</button>
+    </div>
+    <div class="su-error-msg" data-testid="su-byow-error" ng-if="byowError">{{ byowError }}</div>
   </div>
-  <table class="su-table" ng-if="rows.length" data-testid="su-table">
-    <thead>
-      <tr><th>Name</th><th>Type</th><th>Installed</th><th>Latest</th><th>Status</th><th>Action</th></tr>
-    </thead>
-    <tbody>
-      <tr ng-repeat="row in rows" data-testid="su-row">
-        <td><a ng-href="{{ row.pageUrl }}" target="_blank" rel="noopener">{{ row.title }}</a>
-          <div class="su-muted" data-testid="su-item-preview" ng-if="row.previewText">{{ row.previewText }}</div></td>
-        <td class="su-muted">{{ row.type }}</td>
-        <td>{{ row.installed.version || '-' }}</td>
-        <td>{{ row.version }}</td>
-        <td><span class="su-badge {{ row.statusTone }}" data-testid="su-status">{{ row.statusLabel }}</span></td>
-        <td>
-          <button type="button" class="su-btn" data-testid="su-update"
-                  ng-if="row.canUpdate && byow" ng-click="update(row)">Update</button>
-          <span class="su-muted" data-testid="su-byow-off" ng-if="row.canUpdate && !byow">
-            Needs Build Your Own Widget.
-            <a class="su-link" ng-href="{{ row.downloadUrl }}" target="_blank" rel="noopener" data-testid="su-download">Download from soarshelf</a>
+  <div class="su-error" data-testid="su-byow-error-plain" ng-if="byowError && (loading || error || !allRows.length)">
+    <i class="ic ic-alert" aria-hidden="true"></i><span class="su-error-msg">{{ byowError }}</span>
+  </div>
+
+  <div class="su-notice" data-testid="su-connectors-unknown" ng-if="!loading && !connectorsOk">
+    <span>The box did not answer for its connectors, so connector rows may be missing. Press Refresh.</span>
+  </div>
+
+  <div class="su-toolbar" ng-if="!loading || allRows.length">
+    <label class="su-search">
+      <i class="ic ic-search" aria-hidden="true"></i>
+      <input type="search" class="su-search-input" data-testid="su-search" placeholder="Search by name, description or tag"
+             aria-label="Search soarshelf items" ng-model="filters.query" ng-change="applyFilter()" ng-model-options="{ debounce: 150 }">
+    </label>
+    <select class="su-select" data-testid="su-sort" aria-label="Sort by" ng-model="sort.key" ng-change="applyFilter()">
+      <option value="title">Sort: Name</option>
+      <option value="type">Sort: Type</option>
+      <option value="installed">Sort: Installed version</option>
+      <option value="latest">Sort: Latest version</option>
+      <option value="status">Sort: Status</option>
+    </select>
+    <button type="button" class="su-btn ghost" data-testid="su-sort-dir" aria-label="Reverse sort order"
+            ng-click="sortBy(sort.key)">{{ sort.dir === 'asc' ? 'A to Z' : 'Z to A' }}</button>
+    <div class="su-seg" role="group" aria-label="Layout">
+      <button type="button" data-testid="su-view-table" ng-class="{on: viewMode === 'table'}" aria-pressed="{{ viewMode === 'table' }}" ng-click="setView('table')">
+        <i class="ic ic-list" aria-hidden="true"></i>Table</button>
+      <button type="button" data-testid="su-view-cards" ng-class="{on: viewMode === 'cards'}" aria-pressed="{{ viewMode === 'cards' }}" ng-click="setView('cards')">
+        <i class="ic ic-grid" aria-hidden="true"></i>Cards</button>
+    </div>
+  </div>
+
+  <div class="su-chips" role="group" aria-label="Types" ng-if="!loading || allRows.length">
+    <span class="su-chips-label">Type</span>
+    <button type="button" class="su-chip" ng-repeat="t in typeList" data-testid="su-chip-{{ t }}"
+            ng-class="{on: typeOn[t]}" aria-pressed="{{ typeOn[t] }}" ng-click="toggleChip(t)">
+      {{ typeLabel(t) }} <span class="su-chip-n">{{ typeCounts[t] }}</span>
+    </button>
+  </div>
+  <div class="su-chips" role="group" aria-label="Status" ng-if="!loading || allRows.length">
+    <span class="su-chips-label">Status</span>
+    <button type="button" class="su-chip" data-testid="su-status-all" ng-class="{on: statusFilter === 'all'}" aria-pressed="{{ statusFilter === 'all' }}" ng-click="setStatus('all')">
+      All <span class="su-chip-n">{{ statusCounts.all }}</span></button>
+    <button type="button" class="su-chip" data-testid="su-status-installed" ng-class="{on: statusFilter === 'installed'}" aria-pressed="{{ statusFilter === 'installed' }}" ng-click="setStatus('installed')">
+      Installed <span class="su-chip-n">{{ statusCounts.installed }}</span></button>
+    <button type="button" class="su-chip" data-testid="su-status-update" ng-class="{on: statusFilter === 'update'}" aria-pressed="{{ statusFilter === 'update' }}" ng-click="setStatus('update')">
+      Update available <span class="su-chip-n">{{ statusCounts.update }}</span></button>
+    <button type="button" class="su-chip" data-testid="su-status-notinstalled" ng-class="{on: statusFilter === 'notInstalled'}" aria-pressed="{{ statusFilter === 'notInstalled' }}" ng-click="setStatus('notInstalled')">
+      Not installed <span class="su-chip-n">{{ statusCounts.notInstalled }}</span></button>
+    <button type="button" class="su-chip-clear" data-testid="su-clear-filters" ng-if="filtersActive || filters.query" ng-click="clearFilters()">Clear filters</button>
+  </div>
+
+  <div class="su-loading" data-testid="su-loading" ng-if="loading && !allRows.length" role="status">
+    <span class="su-spinner" aria-hidden="true"></span>Reading the soarshelf catalogue and this box
+  </div>
+  <div class="su-error" data-testid="su-error" ng-if="error" role="alert">
+    <i class="ic ic-alert" aria-hidden="true"></i><span class="su-error-msg">{{ error }}</span>
+  </div>
+
+  <div class="su-empty" data-testid="su-empty-installed" ng-if="!loading && !error && allRows.length && !rows.length && statusFilter === 'all' && !counts.installed && !showAvailable">
+    <i class="ic ic-box" aria-hidden="true"></i>
+    <div>Nothing from soarshelf is installed on this FortiSOAR yet.</div>
+    <div class="su-empty-cta"><button type="button" class="su-btn primary" data-testid="su-empty-show-available" ng-click="setStatus('notInstalled')">Browse items not installed</button></div>
+  </div>
+  <div class="su-empty" data-testid="su-empty-filtered" ng-if="!loading && !error && allRows.length && !rows.length && !(statusFilter === 'all' && !counts.installed && !showAvailable)">
+    <i class="ic ic-search" aria-hidden="true"></i>
+    <div>No items match{{ filters.query ? ' "' + filters.query + '"' : '' }}{{ statusFilter !== 'all' ? ' with this status' : '' }}.</div>
+    <div class="su-empty-cta"><button type="button" class="su-btn" data-testid="su-empty-clear" ng-click="clearFilters()">Clear filters</button></div>
+  </div>
+
+  <div class="su-table-wrap" ng-if="rows.length && viewMode === 'table'">
+    <table data-testid="su-table">
+      <thead>
+        <tr>
+          <th aria-sort="{{ ariaSort('title') }}"><button type="button" class="su-sort" data-testid="su-sort-title" ng-click="sortBy('title')">Name <i class="ic ic-sort" aria-hidden="true"></i></button></th>
+          <th aria-sort="{{ ariaSort('type') }}"><button type="button" class="su-sort" data-testid="su-sort-type" ng-click="sortBy('type')">Type <i class="ic ic-sort" aria-hidden="true"></i></button></th>
+          <th class="num" aria-sort="{{ ariaSort('installed') }}"><button type="button" class="su-sort" data-testid="su-sort-installed" ng-click="sortBy('installed')">Installed <i class="ic ic-sort" aria-hidden="true"></i></button></th>
+          <th class="num" aria-sort="{{ ariaSort('latest') }}"><button type="button" class="su-sort" data-testid="su-sort-latest" ng-click="sortBy('latest')">Latest <i class="ic ic-sort" aria-hidden="true"></i></button></th>
+          <th aria-sort="{{ ariaSort('status') }}"><button type="button" class="su-sort" data-testid="su-sort-status" ng-click="sortBy('status')">Status <i class="ic ic-sort" aria-hidden="true"></i></button></th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr class="su-row" ng-repeat="row in rows track by row.slug" data-testid="su-row" tabindex="0"
+            ng-class="{active: selected.slug === row.slug}" ng-click="openDetail(row)"
+            ng-keydown="$event.key === 'Enter' && openDetail(row)" aria-label="{{ row.title }}, open details">
+          <td>
+            <div class="su-name">
+              <img class="su-thumb" ng-if="row.iconUrl" ng-src="{{ row.iconUrl }}" alt="">
+              <div class="su-name-text">
+                <span class="su-truncate" title="{{ row.title }}">{{ row.title }}</span>
+                <div class="su-sub" ng-if="row.summary">{{ row.summary }}</div>
+              </div>
+            </div>
+          </td>
+          <td><span class="su-type">{{ typeLabel(row.type) }}</span></td>
+          <td class="num"><span class="su-ver">{{ row.installed ? (row.installed.version || 'Installed') : '-' }}</span></td>
+          <td class="num"><span class="su-ver">{{ row.version || '-' }}</span></td>
+          <td><span class="su-badge {{ row.statusTone }}" data-testid="su-status">{{ row.statusLabel }}</span></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="su-cards" ng-if="rows.length && viewMode === 'cards'" data-testid="su-cards">
+    <div class="su-card" ng-repeat="row in rows track by row.slug" data-testid="su-card" tabindex="0" role="button"
+         ng-click="openDetail(row)" ng-keydown="$event.key === 'Enter' && openDetail(row)" aria-label="{{ row.title }}, open details">
+      <div class="su-card-top">
+        <div class="su-card-icon">
+          <img ng-if="row.iconUrl" ng-src="{{ row.iconUrl }}" alt="">
+          <i class="ic ic-box" ng-if="!row.iconUrl" aria-hidden="true"></i>
+        </div>
+        <span class="su-badge {{ row.statusTone }}" data-testid="su-status">{{ row.statusLabel }}</span>
+      </div>
+      <div class="su-card-title" title="{{ row.title }}">{{ row.title }}</div>
+      <div class="su-card-type">{{ typeLabel(row.type) }}</div>
+      <div class="su-card-versions">Installed <b>{{ row.installed ? (row.installed.version || 'yes') : 'no' }}</b> &middot; Latest <b>{{ row.version || '-' }}</b></div>
+      <div class="su-card-summary">{{ row.summary }}</div>
+    </div>
+  </div>
+
+  <!-- Detail drawer -->
+  <div class="su-scrim" ng-if="selected" ng-click="closeDetail()" data-testid="su-scrim"></div>
+  <aside class="su-drawer" ng-if="selected" role="dialog" aria-modal="true" aria-labelledby="su-drawer-title"
+         tabindex="-1" data-testid="su-drawer" ng-keydown="onDetailKey($event)">
+    <div class="su-drawer-head">
+      <div class="su-card-icon">
+        <img ng-if="selected.iconUrl" ng-src="{{ selected.iconUrl }}" alt="">
+        <i class="ic ic-box" ng-if="!selected.iconUrl" aria-hidden="true"></i>
+      </div>
+      <div class="su-drawer-titles">
+        <div class="su-drawer-title" id="su-drawer-title" data-testid="su-drawer-title">{{ selected.title }}</div>
+        <div class="su-drawer-meta">
+          <span>{{ typeLabel(selected.type) }}</span>
+          <span class="su-badge {{ selected.statusTone }}" data-testid="su-status">{{ selected.statusLabel }}</span>
+        </div>
+      </div>
+      <button type="button" class="su-btn ghost" aria-label="Close details" data-testid="su-drawer-close" ng-click="closeDetail()">
+        <i class="ic ic-close" aria-hidden="true"></i>
+      </button>
+    </div>
+
+    <div class="su-drawer-body">
+      <div class="su-section" data-testid="su-drawer-versions">
+        <dl class="su-kv">
+          <dt>Installed</dt><dd>{{ selected.installed ? (selected.installed.version || 'Yes') : 'Not on this box' }}</dd>
+          <dt>Latest</dt><dd>{{ selected.version || '-' }}</dd>
+          <dt ng-if="selected.detail.minVersion">Needs FortiSOAR</dt><dd ng-if="selected.detail.minVersion">{{ selected.detail.minVersion }} or later</dd>
+        </dl>
+        <div class="su-progress {{ toneOf(selected.slug) }}" data-testid="su-progress" ng-if="progress[selected.slug]">{{ progress[selected.slug] }}</div>
+      </div>
+
+      <div class="su-section" data-testid="su-drawer-actions">
+        <div class="su-section-title">Action</div>
+        <div class="su-actions">
+          <button type="button" class="su-btn primary" data-testid="su-update" ng-if="selected.canUpdate && byow && selected.type === 'widget'" ng-click="update(selected)">Update to {{ selected.version }}</button>
+          <button type="button" class="su-btn primary" data-testid="su-install" ng-if="selected.canInstall && selected.type === 'widget' && byow" ng-click="update(selected)">Install</button>
+          <span class="su-muted" data-testid="su-byow-off" ng-if="(selected.canUpdate || selected.canInstall) && selected.type === 'widget' && !byow">
+            Needs Build Your Own Widget. <a class="su-link" ng-href="{{ selected.downloadUrl }}" target="_blank" rel="noopener" data-testid="su-download">Download from soarshelf <i class="ic ic-external" aria-hidden="true"></i></a>
           </span>
-          <button type="button" class="su-btn" data-testid="su-connector-update-btn"
-                  ng-if="row.canUpdateConnector && customConnectors" ng-click="updateConnector(row)">Update</button>
-          <span class="su-muted" data-testid="su-connector-update" ng-if="row.type === 'connector' && row.status === 'update-available' && !(row.canUpdateConnector && customConnectors)">
-            Update in FortiSOAR
-            <a class="su-link" ng-if="row.downloadUrl" ng-href="{{ row.downloadUrl }}" target="_blank" rel="noopener">Download from soarshelf</a>
+
+          <button type="button" class="su-btn primary" data-testid="su-connector-update-btn" ng-if="selected.canUpdateConnector && customConnectors" ng-click="updateConnector(selected)">Update to {{ selected.version }}</button>
+          <span class="su-muted" data-testid="su-connector-update" ng-if="selected.type === 'connector' && selected.status === 'update-available' && !(selected.canUpdateConnector && customConnectors)">
+            Update in FortiSOAR.
+            <a class="su-link" ng-if="selected.downloadUrl" ng-href="{{ selected.downloadUrl }}" target="_blank" rel="noopener">Download from soarshelf <i class="ic ic-external" aria-hidden="true"></i></a>
           </span>
-          <button type="button" class="su-btn" data-testid="su-install"
-                  ng-if="row.canInstall && row.type === 'widget' && byow" ng-click="update(row)">Install</button>
-          <span class="su-muted" data-testid="su-install-byow-off" ng-if="row.canInstall && row.type === 'widget' && !byow">
-            Needs Build Your Own Widget.
-            <a class="su-link" ng-href="{{ row.downloadUrl }}" target="_blank" rel="noopener">Download from soarshelf</a>
+          <button type="button" class="su-btn primary" data-testid="su-connector-install" ng-if="selected.canInstall && selected.type === 'connector' && customConnectors" ng-click="installConnector(selected)">Install</button>
+          <span class="su-muted" data-testid="su-connector-install-off" ng-if="selected.canInstall && selected.type === 'connector' && !customConnectors">
+            Needs custom connectors. <a class="su-link" ng-href="{{ selected.downloadUrl }}" target="_blank" rel="noopener">Download from soarshelf <i class="ic ic-external" aria-hidden="true"></i></a>
           </span>
-          <button type="button" class="su-btn" data-testid="su-connector-install"
-                  ng-if="row.canInstall && row.type === 'connector' && customConnectors" ng-click="installConnector(row)">Install</button>
-          <span class="su-muted" data-testid="su-connector-install-off" ng-if="row.canInstall && row.type === 'connector' && !customConnectors">
-            Needs custom connectors.
-            <a class="su-link" ng-href="{{ row.downloadUrl }}" target="_blank" rel="noopener">Download from soarshelf</a>
+
+          <button type="button" class="su-btn primary" data-testid="su-item-install" ng-if="selected.canInstall && (selected.type === 'solution-pack' || selected.type === 'playbook')" ng-click="installItem(selected)">Install</button>
+          <button type="button" class="su-btn" data-testid="su-item-replace" ng-if="selected.canReplace && !selected.replaceAsk" ng-click="askReplace(selected)">Replace...</button>
+          <span class="su-replace" data-testid="su-item-replace-confirm" ng-if="selected.replaceAsk">
+            <span>{{ selected.type === 'playbook' ? 'Replace the installed collection? Its playbooks are deleted first.' : 'Install this pack over the one on the box?' }}</span>
+            <button type="button" class="su-btn danger" data-testid="su-item-replace-yes" ng-click="confirmReplace(selected)">Replace</button>
+            <button type="button" class="su-btn" data-testid="su-item-replace-no" ng-click="cancelReplace(selected)">Cancel</button>
           </span>
-          <button type="button" class="su-btn" data-testid="su-item-install"
-                  ng-if="row.canInstall && (row.type === 'solution-pack' || row.type === 'playbook')" ng-click="installItem(row)">Install</button>
-          <button type="button" class="su-btn ghost" data-testid="su-item-replace"
-                  ng-if="row.canReplace && !row.replaceAsk" ng-click="askReplace(row)">Replace...</button>
-          <span class="su-byow-confirm" data-testid="su-item-replace-confirm" ng-if="row.replaceAsk">
-            <span>{{ row.type === 'playbook' ? 'Replace the installed collection? Its playbooks are deleted first.' : 'Install this pack over the one on the box?' }}</span>
-            <button type="button" class="su-btn" data-testid="su-item-replace-yes" ng-click="confirmReplace(row)">Replace</button>
-            <button type="button" class="su-btn ghost" data-testid="su-item-replace-no" ng-click="cancelReplace(row)">Cancel</button>
-          </span>
-          <span class="su-error" data-testid="su-item-deps" ng-if="row.depsMissing.length">Requires solution pack
-            <span ng-repeat="d in row.depsMissing">{{ d.name }}{{ d.version ? ' >= ' + d.version : '' }}{{ $last ? '' : ', ' }}</span>
-            (install it from soarshelf first)</span>
-          <span class="su-muted" data-testid="su-item-note" ng-if="row.unknownNote">{{ row.unknownNote }}</span>
-          <span class="su-progress {{ toneOf(row.slug) }}" data-testid="su-progress" ng-if="progress[row.slug]">{{ progress[row.slug] }}</span>
-        </td>
-      </tr>
-    </tbody>
-  </table>
+          <a class="su-link" ng-href="{{ selected.pageUrl }}" target="_blank" rel="noopener" data-testid="su-page-link">Open on soarshelf <i class="ic ic-external" aria-hidden="true"></i></a>
+        </div>
+        <div class="su-refusal" data-testid="su-item-deps" ng-if="selected.depsMissing.length">Requires solution pack
+          <span ng-repeat="d in selected.depsMissing">{{ d.name }}{{ d.version ? ' >= ' + d.version : '' }}{{ $last ? '' : ', ' }}</span>
+          (install it from soarshelf first)</div>
+        <div class="su-note" data-testid="su-item-note" ng-if="selected.unknownNote">{{ selected.unknownNote }}</div>
+      </div>
+
+      <div class="su-section" data-testid="su-drawer-pictures" ng-if="selected.shots.length">
+        <div class="su-section-title">Pictures</div>
+        <div class="su-gallery">
+          <button type="button" class="su-shot" ng-repeat="s in selected.shots track by $index" data-testid="su-shot"
+                  ng-click="openPreview($index)" aria-label="Open picture {{ $index + 1 }}: {{ s.caption }}">
+            <img ng-src="{{ s.src }}" alt="{{ s.caption }}">
+            <span>{{ s.caption }}</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="su-section" data-testid="su-drawer-changes">
+        <div class="su-section-title">Release notes</div>
+        <ul class="su-list" ng-if="selected.changes.length">
+          <li ng-repeat="c in selected.changes track by $index">
+            <b>{{ c.version }}</b> <span class="su-muted" ng-if="c.date">{{ c.date }}</span>
+            <div>{{ c.notes }}</div>
+          </li>
+        </ul>
+        <div class="su-muted" ng-if="!selected.changes.length">No release notes yet.</div>
+      </div>
+
+      <div class="su-section" data-testid="su-drawer-description" ng-if="selected.sections.length">
+        <div class="su-section-title">About</div>
+        <div class="su-prose">
+          <div ng-repeat="sec in selected.sections track by $index">
+            <div class="su-subhead" ng-if="sec.heading">{{ sec.heading }}</div>
+            <div ng-repeat="b in sec.blocks track by $index">
+              <p ng-if="b.type === 'p'">{{ b.text }}</p>
+              <ul ng-if="b.type === 'ul'"><li ng-repeat="it in b.items track by $index">{{ it }}</li></ul>
+              <pre class="su-code" ng-if="b.type === 'code'">{{ b.text }}</pre>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="su-section" data-testid="su-drawer-setup" ng-if="selected.setupSteps.length">
+        <div class="su-section-title">Setup</div>
+        <ul class="su-list">
+          <li ng-repeat="st in selected.setupSteps track by $index">
+            <div><b>{{ st.title }}</b> <span class="su-muted">{{ st.kind.split('-').join(' ') }}</span></div>
+          </li>
+        </ul>
+      </div>
+
+      <div class="su-section" data-testid="su-drawer-deps" ng-if="selected.depConnectors.length || selected.depPacks.length || selected.depModules.length">
+        <div class="su-section-title">Dependencies</div>
+        <ul class="su-list" ng-if="selected.depConnectors.length">
+          <li ng-repeat="c in selected.depConnectors track by $index">Connector {{ c.label || c.name }} <span class="su-muted">{{ c.version ? 'version ' + c.version : '' }}</span></li>
+        </ul>
+        <ul class="su-list" ng-if="selected.depPacks.length">
+          <li ng-repeat="p in selected.depPacks track by $index">Solution pack {{ p.name }} <span class="su-muted">{{ p.version ? (p.minimum ? 'version ' + p.version + ' or later' : 'version ' + p.version) : '' }}</span></li>
+        </ul>
+        <ul class="su-list" ng-if="selected.depModules.length">
+          <li ng-repeat="m in selected.depModules track by $index">Module {{ m.name }} <span class="su-muted">{{ m.stock ? 'stock' : 'custom' }}</span></li>
+        </ul>
+      </div>
+
+      <div class="su-section" ng-if="selected.tags.length">
+        <div class="su-section-title">Tags</div>
+        <div class="su-tags">
+          <span class="su-tag" ng-repeat="t in selected.tags track by $index">{{ t }}</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="su-lightbox" ng-if="preview >= 0 && selected.shots[preview]" data-testid="su-lightbox" role="dialog" aria-label="Picture preview">
+      <button type="button" class="su-btn su-lightbox-close" data-testid="su-lightbox-close" aria-label="Close picture" ng-click="closePreview()">
+        <i class="ic ic-close" aria-hidden="true"></i>
+      </button>
+      <img ng-src="{{ selected.shots[preview].src }}" alt="{{ selected.shots[preview].caption }}" data-testid="su-lightbox-img">
+      <div class="su-lightbox-bar">
+        <button type="button" class="su-btn ghost" data-testid="su-lightbox-prev" aria-label="Previous picture" ng-click="stepPreview(-1)"><i class="ic ic-left" aria-hidden="true"></i></button>
+        <span>{{ selected.shots[preview].caption }} ({{ preview + 1 }} of {{ selected.shots.length }})</span>
+        <button type="button" class="su-btn ghost" data-testid="su-lightbox-next" aria-label="Next picture" ng-click="stepPreview(1)"><i class="ic ic-right" aria-hidden="true"></i></button>
+      </div>
+    </div>
+  </aside>
 </div>

@@ -54,7 +54,68 @@ describe("catalog rows", () => {
       { items: [{ slug: "a", type: "widget", version: "1.0.0", title: "A" }, { slug: "b", type: "playbook" }, null] },
       ["widget"]
     );
-    expect(rows).toEqual([{ slug: "a", type: "widget", title: "A", version: "1.0.0" }]);
+    expect(rows).toEqual([{ slug: "a", type: "widget", title: "A", version: "1.0.0",
+      summary: "", tags: [], published: "", updated: "" }]);
+  });
+});
+
+describe("catalogue browsing", () => {
+  test("markdown becomes plain sections: headings, paragraphs, bullets and code, never HTML", () => {
+    const md = "Intro with **bold** and `code`.\n\n## Install\nRun it.\n- one\n- two\n```\nx <b>\n```\n### Notes\n[docs](https://example.test) text";
+    const sections = m.markdownSections(md);
+    expect(sections[0]).toEqual({ heading: "", blocks: [{ type: "p", text: "Intro with bold and code." }] });
+    expect(sections[1].heading).toBe("Install");
+    expect(sections[1].blocks).toEqual([
+      { type: "p", text: "Run it." },
+      { type: "ul", items: ["one", "two"] },
+      { type: "code", text: "x <b>" },
+    ]);
+    expect(sections[2]).toEqual({ heading: "Notes", blocks: [{ type: "p", text: "docs text" }] });
+  });
+
+  test("an empty description gives no sections", () => {
+    expect(m.markdownSections("")).toEqual([]);
+    expect(m.markdownSections(undefined)).toEqual([]);
+  });
+
+  test("search needs every word in the title, summary, type, tags or description", () => {
+    const row = { title: "Soarshelf Updates", summary: "Installs widgets", type: "widget", tags: ["updates"] };
+    const text = m.searchTextOf(row, { description: "Pictures of the catalogue" });
+    const r = Object.assign({ searchText: text }, row);
+    expect(m.matchesQuery(r, "")).toBe(true);
+    expect(m.matchesQuery(r, "installs UPDATES")).toBe(true);
+    expect(m.matchesQuery(r, "catalogue")).toBe(true);
+    expect(m.matchesQuery(r, "playbook")).toBe(false);
+    expect(m.matchesQuery(Object.assign({ searchText: text }, row), "widget updates missing")).toBe(false);
+  });
+
+  test("status filter: all shows installed and updates, not-installed only when asked", () => {
+    const inst = { installed: { version: "1.0.0" }, status: "update-available" };
+    const up = { installed: { version: "2.0.0" }, status: "up-to-date" };
+    const none = { installed: null, status: "not-installed" };
+    expect(m.matchesStatus(none, "all", false)).toBe(false);
+    expect(m.matchesStatus(none, "all", true)).toBe(true);
+    expect(m.matchesStatus(none, "notInstalled", false)).toBe(true);
+    expect(m.matchesStatus(inst, "update", false)).toBe(true);
+    expect(m.matchesStatus(up, "update", false)).toBe(false);
+    expect(m.matchesStatus(up, "installed", false)).toBe(true);
+  });
+
+  test("sorting by version uses version order, and a second sort reverses", () => {
+    const rows = [
+      { title: "B", version: "1.10.0", installed: { version: "1.9.0" }, type: "widget", statusLabel: "x" },
+      { title: "A", version: "1.9.2", installed: { version: "1.10.0" }, type: "connector", statusLabel: "y" },
+    ];
+    expect(m.sortRows(rows, "title", "asc").map((r) => r.title)).toEqual(["A", "B"]);
+    expect(m.sortRows(rows, "title", "desc").map((r) => r.title)).toEqual(["B", "A"]);
+    expect(m.sortRows(rows, "latest", "asc").map((r) => r.title)).toEqual(["A", "B"]);
+    expect(m.sortRows(rows, "installed", "asc").map((r) => r.title)).toEqual(["B", "A"]);
+    expect(rows[0].title).toBe("B"); // the input is not reordered
+  });
+
+  test("the read-back backoff adds up to about 60 seconds", () => {
+    const total = m.PACK_READBACK_WAITS_MS.reduce((a, b) => a + b, 0);
+    expect(total).toBe(60000);
   });
 });
 

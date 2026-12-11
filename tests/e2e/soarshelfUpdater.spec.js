@@ -239,6 +239,13 @@ function rowFor(page, title) {
   return page.getByTestId('su-row').filter({ hasText: title });
 }
 
+// Opens a row in the detail drawer and returns the drawer: the actions, progress and refusals live there.
+async function openRow(page, title) {
+  if (await page.getByTestId('su-drawer').count()) await page.getByTestId('su-drawer-close').click();
+  await rowFor(page, title).click();
+  return page.getByTestId('su-drawer');
+}
+
 test.describe('soarshelfUpdater', () => {
   let id;
   test.beforeAll(async ({ request }) => { id = await resolveId(request); });
@@ -251,11 +258,87 @@ test.describe('soarshelfUpdater', () => {
     await expect(page.getByTestId('su-row')).toHaveCount(4);
     await expect(rowFor(page, 'Approve before block').getByTestId('su-status')).toHaveText('Not installed');
     await expect(rowFor(page, 'Mini demo pack').getByTestId('su-status')).toHaveText('Not installed');
-    await expect(rowFor(page, 'Mini demo pack').getByTestId('su-item-preview')).toHaveText('1 playbook');
-    await expect(rowFor(page, 'Approve before block').getByTestId('su-item-preview')).toHaveText('1 collection, 2 playbooks');
     await expect(rowFor(page, 'SOCaaS').getByTestId('su-status')).toHaveText('Update available');
     await expect(rowFor(page, 'Jinja editor').getByTestId('su-status')).toHaveText('Not installed');
-    await expect(page.getByTestId('su-summary')).toContainText('1 update available');
+    await expect(page.getByTestId('su-kpi-updates')).toContainText('1');
+  });
+
+  test('search narrows the rows by name, summary or tag, and clears back to all', async ({ page }) => {
+    const state = startState();
+    await mountBox(page, state, catalogFor());
+    await mountWidget(page, id, ALL);
+
+    await page.getByTestId('su-search').fill('jinja');
+    await expect(page.getByTestId('su-row')).toHaveCount(1);
+    await expect(rowFor(page, 'Jinja editor')).toHaveCount(1);
+    await page.getByTestId('su-search').fill('no such item here');
+    await expect(page.getByTestId('su-empty-filtered')).toBeVisible();
+    await page.getByTestId('su-empty-clear').click();
+    await expect(page.getByTestId('su-row')).toHaveCount(4);
+    await expect(page.getByTestId('su-search')).toHaveValue('');
+  });
+
+  test('type and status chips filter the table; the card view shows the same rows', async ({ page }) => {
+    const state = startState();
+    await mountBox(page, state, catalogFor());
+    await mountWidget(page, id, ALL);
+
+    await page.getByTestId('su-chip-widget').click();
+    await expect(page.getByTestId('su-row')).toHaveCount(3);
+    await page.getByTestId('su-status-update').click();
+    await expect(page.getByTestId('su-row')).toHaveCount(1);
+    await expect(rowFor(page, 'SOCaaS')).toHaveCount(1);
+    await page.getByTestId('su-clear-filters').click();
+    await expect(page.getByTestId('su-row')).toHaveCount(4);
+
+    await page.getByTestId('su-view-cards').click();
+    await expect(page.getByTestId('su-card')).toHaveCount(4);
+    const socaas = page.getByTestId('su-card').filter({ hasText: 'SOCaaS' });
+    await expect(socaas.getByTestId('su-status')).toHaveText('Update available');
+    await expect(socaas).toContainText('Latest 2.0.0');
+    await page.getByTestId('su-view-table').click();
+    await expect(page.getByTestId('su-table')).toBeVisible();
+  });
+
+  test('a column header sorts by name, and a second click reverses the order', async ({ page }) => {
+    const state = startState();
+    await mountBox(page, state, catalogFor());
+    await mountWidget(page, id, ALL);
+
+    await expect(page.getByTestId('su-row').first()).toContainText('Approve before block');
+    await page.getByTestId('su-sort-title').click();
+    await expect(page.getByTestId('su-row').first()).toContainText('SOCaaS');
+    await page.getByTestId('su-sort-title').click();
+    await expect(page.getByTestId('su-row').first()).toContainText('Approve before block');
+  });
+
+  test('the detail drawer shows release notes and pictures, and a picture opens larger', async ({ page }) => {
+    const state = startState();
+    const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+    await page.route(`${CATALOG}/shots/**`, (route) => route.fulfill({ status: 200, contentType: 'image/png', body: PNG, headers: CORS }));
+    await mountBox(page, state, catalogFor({
+      'jinja-editor': Object.assign(DETAIL.widget(), {
+        screenshots: [{ file: 'shots/1.png', width: 1, height: 1, name: 'images/01-overview.png', path: '/shots/1.png' },
+          { file: 'shots/2.png', width: 1, height: 1, name: 'images/02-update.png', path: '/shots/2.png' }],
+        changelog: [{ version: '1.2.4', date: '2026-12-05', notes: 'Release note text for the drawer.' }],
+      }),
+    }));
+    await mountWidget(page, id, ALL);
+
+    const drawer = await openRow(page, 'Jinja editor');
+    await expect(drawer.getByTestId('su-drawer-changes')).toContainText('Release note text for the drawer.');
+    await expect(drawer.getByTestId('su-shot')).toHaveCount(2);
+    await drawer.getByTestId('su-shot').nth(1).click();
+    const big = page.getByTestId('su-lightbox');
+    await expect(big).toBeVisible();
+    await expect(page.getByTestId('su-lightbox-img')).toHaveAttribute('src', /\/shots\/2\.png$/);
+    await page.getByTestId('su-lightbox-prev').click();
+    await expect(page.getByTestId('su-lightbox-img')).toHaveAttribute('src', /\/shots\/1\.png$/);
+    await page.getByTestId('su-lightbox-close').click();
+    await expect(big).toHaveCount(0);
+    await expect(drawer).toBeVisible();
+    await page.getByTestId('su-drawer-close').click();
+    await expect(page.getByTestId('su-drawer')).toHaveCount(0);
   });
 
   test('installs a playbook collection and reads back its playbooks', async ({ page }) => {
@@ -263,7 +346,7 @@ test.describe('soarshelfUpdater', () => {
     await mountBox(page, state, catalogFor());
     await mountWidget(page, id, ALL);
 
-    const row = rowFor(page, 'Approve before block');
+    const row = await openRow(page, 'Approve before block');
     await row.getByTestId('su-item-install').click();
     await expect(row.getByTestId('su-progress')).toHaveText('Installed 1 collection, 2 playbooks.');
     const post = state.writes.find((w) => w.what === 'collection-post');
@@ -278,7 +361,7 @@ test.describe('soarshelfUpdater', () => {
     await mountBox(page, state, catalogFor());
     await mountWidget(page, id, ALL);
 
-    const row = rowFor(page, 'Mini demo pack');
+    const row = await openRow(page, 'Mini demo pack');
     await row.getByTestId('su-item-install').click();
     await expect(row.getByTestId('su-progress')).toHaveText('Installed Mini demo pack 1.0.0 (1 playbook in the pack).');
     const up = state.writes.find((w) => w.what === 'upload');
@@ -293,7 +376,7 @@ test.describe('soarshelfUpdater', () => {
     await mountBox(page, state, catalogFor());
     await mountWidget(page, id, ALL);
 
-    const row = rowFor(page, 'Jinja editor');
+    const row = await openRow(page, 'Jinja editor');
     await row.getByTestId('su-install').click();
     await expect(row.getByTestId('su-progress')).toHaveText('Installed. Add it to a dashboard or view from the widget library.');
     expect(state.writes.find((w) => w.what === 'widget-publish')).toBeTruthy();
@@ -304,7 +387,7 @@ test.describe('soarshelfUpdater', () => {
     await mountBox(page, state, catalogFor());
     await mountWidget(page, id, ALL);
 
-    const row = rowFor(page, 'SOCaaS');
+    const row = await openRow(page, 'SOCaaS');
     await row.getByTestId('su-connector-update-btn').click();
     await expect(row.getByTestId('su-progress')).toHaveText('Updated to 2.0.0. Configurations kept: 1.');
     expect(state.writes.find((w) => w.what === 'upload' && w.type === 'connector').replace).toBe('true');
@@ -315,7 +398,7 @@ test.describe('soarshelfUpdater', () => {
     await mountBox(page, state, catalogFor());
     await mountWidget(page, id, ALL);
 
-    const row = rowFor(page, 'Approve before block');
+    const row = await openRow(page, 'Approve before block');
     await expect(row.getByTestId('su-status')).toHaveText('Installed');
     await expect(row.getByTestId('su-item-install')).toHaveCount(0);
     await row.getByTestId('su-item-replace').click();
@@ -341,7 +424,7 @@ test.describe('soarshelfUpdater', () => {
     }));
     await mountWidget(page, id, ALL);
 
-    const row = rowFor(page, 'Mini demo pack');
+    const row = await openRow(page, 'Mini demo pack');
     await expect(row.getByTestId('su-item-deps')).toContainText('fortiEDRPack >= 1.2.0');
     await expect(row.getByTestId('su-item-install')).toHaveCount(0);
     expect(state.writes.find((w) => w.what === 'upload')).toBeUndefined();
@@ -354,7 +437,7 @@ test.describe('soarshelfUpdater', () => {
     await mountBox(page, state, catalogFor({ 'mini-demo-pack': bad }));
     await mountWidget(page, id, ALL);
 
-    const row = rowFor(page, 'Mini demo pack');
+    const row = await openRow(page, 'Mini demo pack');
     await expect(row.getByTestId('su-item-note')).toContainText('sha256 mismatch');
     await expect(row.getByTestId('su-item-install')).toHaveCount(0);
     expect(state.writes.find((w) => w.what === 'upload')).toBeUndefined();
@@ -372,7 +455,7 @@ test.describe('soarshelfUpdater', () => {
     await mountBox(page, state, catalogFor({ 'mini-demo-pack': bundled }));
     await mountWidget(page, id, ALL);
 
-    const row = rowFor(page, 'Mini demo pack');
+    const row = await openRow(page, 'Mini demo pack');
     await expect(row.getByTestId('su-item-note')).toContainText('bundles connector or widget installers');
     await expect(row.getByTestId('su-item-install')).toHaveCount(0);
     expect(state.writes.find((w) => w.what === 'upload')).toBeUndefined();
@@ -395,7 +478,7 @@ test.describe('soarshelfUpdater', () => {
     });
     await mountWidget(page, id, ALL);
 
-    const row = rowFor(page, 'Mini demo pack');
+    const row = await openRow(page, 'Mini demo pack');
     await row.getByTestId('su-item-install').click();
     await expect(row.getByTestId('su-progress')).toContainText('would change the schema', { timeout: 45000 });
     expect(state.writes.find((w) => w.what === 'trigger')).toBeUndefined();
@@ -407,7 +490,7 @@ test.describe('soarshelfUpdater', () => {
     await mountBox(page, state, catalogFor());
     await mountWidget(page, id, ALL);
 
-    const row = rowFor(page, 'SOCaaS');
+    const row = await openRow(page, 'SOCaaS');
     await expect(row.getByTestId('su-status')).toHaveText('Up to date');
     await expect(row.getByTestId('su-connector-update-btn')).toHaveCount(0);
   });
