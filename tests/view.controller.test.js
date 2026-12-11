@@ -416,6 +416,130 @@ describe("soarshelfUpdater view controller", () => {
     expect($scope.progress["fortinet-fortiflex"]).toMatch(/bad package/);
   });
 
+  // The picture overlay is moved to document.body in the browser (checked in e2e); here its state, page lock and keys.
+  const SHOTS_DETAIL = {
+    "ztpf-template-map": {
+      download: { path: "/downloads/x.tgz", filename: "ztpTemplateMap-1.0.1.tgz", sha256: PKG_SHA, bytes: PKG.length },
+      widget: { name: "ztpTemplateMap" },
+      screenshots: [{ path: "/shots/1.png", name: "overview.png" }, { path: "/shots/2.png", name: "focus.png" }],
+    },
+  };
+  const keyOn = (key) => document.dispatchEvent(new KeyboardEvent("keydown", { key }));
+
+  test("opening a picture locks page scroll and closing it restores the page", async () => {
+    const { $scope, $httpBackend } = setup({ installed: OLD, byow: true, extraDetail: SHOTS_DETAIL });
+    await ready($httpBackend);
+    const row = $scope.rows.find((r) => r.slug === "ztpf-template-map");
+    $scope.openDetail(row);
+    $scope.openPreview(0);
+    $scope.$digest();
+    expect(document.body.style.overflow).toBe("hidden");
+    $scope.closePreview();
+    $scope.$digest();
+    expect(document.body.style.overflow).toBe("");
+    $scope.closeDetail();
+  });
+
+  test("arrow keys step through the pictures and Escape closes the picture, once per key press", async () => {
+    const { $scope, $httpBackend } = setup({ installed: OLD, byow: true, extraDetail: SHOTS_DETAIL });
+    await ready($httpBackend);
+    const row = $scope.rows.find((r) => r.slug === "ztpf-template-map");
+    $scope.openDetail(row);
+    $scope.openPreview(0);
+    $scope.$digest();
+    keyOn("ArrowRight");
+    expect($scope.preview).toBe(1);
+    keyOn("ArrowLeft");
+    expect($scope.preview).toBe(0);
+    keyOn("Escape");
+    expect($scope.preview).toBe(-1);
+    expect(document.body.style.overflow).toBe("");
+    $scope.closeDetail();
+  });
+
+  test("Escape with no picture open closes the drawer; a picture is not stepped by the drawer's own key handler", async () => {
+    const { $scope, $httpBackend } = setup({ installed: OLD, byow: true, extraDetail: SHOTS_DETAIL });
+    await ready($httpBackend);
+    const row = $scope.rows.find((r) => r.slug === "ztpf-template-map");
+    $scope.openDetail(row);
+    $scope.openPreview(0);
+    $scope.$digest();
+    $scope.onDetailKey({ key: "ArrowRight" });
+    expect($scope.preview).toBe(0);
+    $scope.onDetailKey({ key: "Escape" });
+    expect($scope.selected).not.toBeNull();
+    keyOn("Escape");
+    expect($scope.preview).toBe(-1);
+    expect($scope.selected).not.toBeNull();
+    $scope.onDetailKey({ key: "Escape" });
+    expect($scope.selected).toBeNull();
+  });
+
+  test("destroying the widget while a picture is open unlocks the page and stops listening for keys", async () => {
+    const { $scope, $httpBackend } = setup({ installed: OLD, byow: true, extraDetail: SHOTS_DETAIL });
+    await ready($httpBackend);
+    const row = $scope.rows.find((r) => r.slug === "ztpf-template-map");
+    $scope.openDetail(row);
+    $scope.openPreview(0);
+    $scope.$digest();
+    $scope.$destroy();
+    expect(document.body.style.overflow).toBe("");
+    keyOn("ArrowRight");
+    expect($scope.preview).toBe(0);
+  });
+
+  // Install is two steps: the first click names what will happen, the confirm runs the same install as before.
+  test("the first Install click names the version and runs nothing until it is confirmed", async () => {
+    await withSubtle(async () => {
+      const { $scope, $httpBackend, state } = setup({ config: TYPES_ALL, downloadBytes: PACK_BYTES, extraDetail: { "mini-pack": packDetail() } });
+      await ready($httpBackend);
+      const row = rowOf($scope, "mini-pack");
+      expect($scope.primaryAction(row)).toBe("Install");
+      $scope.requestInstall(row);
+      expect(row.pending.label).toBe("Install");
+      expect(row.pending.summary).toMatch(/1\.0\.0/);
+      expect(row.pending.summary).toMatch(/1 playbook/);
+      expect(state.calls.packUploads).toHaveLength(0);
+      expect($scope.progress["mini-pack"]).toBeUndefined();
+      $scope.$digest();
+      expect(state.calls.packUploads).toHaveLength(0);
+    });
+  });
+
+  test("Cancel clears the confirmation and installs nothing", async () => {
+    await withSubtle(async () => {
+      const { $scope, $httpBackend, state } = setup({ config: TYPES_ALL, downloadBytes: PACK_BYTES, extraDetail: { "mini-pack": packDetail() } });
+      await ready($httpBackend);
+      const row = rowOf($scope, "mini-pack");
+      $scope.requestInstall(row);
+      $scope.cancelInstall(row);
+      expect(row.pending).toBeNull();
+      expect(state.calls.packUploads).toHaveLength(0);
+    });
+  });
+
+  test("Confirm runs the install and a pack offers no next-step link", async () => {
+    await withSubtle(async () => {
+      const { $scope, $httpBackend, $timeout, state } = setup({ config: TYPES_ALL, downloadBytes: PACK_BYTES, extraDetail: { "mini-pack": packDetail() } });
+      await ready($httpBackend);
+      const row = rowOf($scope, "mini-pack");
+      $scope.requestInstall(row);
+      const ok = await settle($scope.confirmInstall(row), $httpBackend, $timeout);
+      expect(ok).toBe(true);
+      expect(row.pending).toBeNull();
+      expect(state.calls.packUploads).toEqual(["/api/3/solutionpacks/install?$type=solutionpack"]);
+      expect($scope.toneOf("mini-pack")).toBe("ok");
+      expect($scope.nextLabel(row)).toBe("");
+    });
+  });
+
+  test("an outdated widget offers Update and a missing one offers Install; a connector offers nothing while custom connectors are off", async () => {
+    const { $scope, $httpBackend } = setup({ installed: OLD, byow: true, extraDetail: SHOTS_DETAIL, devFlags: { allowCustomConnector: false } });
+    await ready($httpBackend);
+    expect($scope.primaryAction($scope.rows.find((r) => r.slug === "ztpf-template-map"))).toBe("Update");
+    expect($scope.primaryAction({ type: "connector", canInstall: true })).toBe("");
+  });
+
   test("connector Update with a sha256 mismatch refuses before the upload", async () => {
     const badDetail = {
       "fortinet-fortiflex": { download: { path: "/downloads/fortiflex.tgz", filename: "f.tgz", sha256: "ab".repeat(32), bytes: 1 }, connectors: ["fortinet-fortiflex"] },

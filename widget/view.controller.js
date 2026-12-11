@@ -740,6 +740,7 @@
         })
         .then(function (counts) {
           var total = counts.reduce(function (a, b) { return a + b; }, 0);
+          collectionBySlug[row.slug] = created.length ? created[0].uuid : null;
           $scope.progress[row.slug] = "Installed " + created.length + " collection" + (created.length === 1 ? "" : "s") +
             ", " + total + " playbook" + (total === 1 ? "" : "s") + ".";
           return $scope.refresh();
@@ -856,15 +857,117 @@
       if (!n) return;
       $scope.preview = ($scope.preview + by + n) % n;
     };
-    // Keys inside the drawer: Escape closes the picture, then the drawer; arrows step through pictures.
+    // Escape closes the drawer only when no picture is open. Picture keys are handled once, on the document.
     $scope.onDetailKey = function (ev) {
-      if (ev.key === "Escape") {
-        if ($scope.preview >= 0) $scope.closePreview(); else $scope.closeDetail();
-      } else if ($scope.preview >= 0 && ev.key === "ArrowRight") {
-        $scope.stepPreview(1);
-      } else if ($scope.preview >= 0 && ev.key === "ArrowLeft") {
-        $scope.stepPreview(-1);
+      if (ev.key === "Escape" && $scope.preview < 0) $scope.closeDetail();
+    };
+    // A click on the dark backdrop (not on the picture or its controls) closes the picture.
+    $scope.backdropClose = function (ev) {
+      if (ev && ev.target === ev.currentTarget) $scope.closePreview();
+    };
+
+    // The picture overlay is moved to document.body when it opens, so FortiSOAR's header and nav cannot draw over it.
+    var pageLocked = false;
+    function onPictureKey(ev) {
+      if ($scope.preview < 0) return;
+      if (ev.key !== "Escape" && ev.key !== "ArrowLeft" && ev.key !== "ArrowRight") return;
+      ev.preventDefault();
+      $scope.$apply(function () {
+        if (ev.key === "Escape") $scope.closePreview();
+        else $scope.stepPreview(ev.key === "ArrowRight" ? 1 : -1);
+      });
+    }
+    function lockPage(on) {
+      if (on === pageLocked) return;
+      pageLocked = on;
+      if (on) {
+        document.body.style.overflow = "hidden";
+        document.addEventListener("keydown", onPictureKey);
+      } else {
+        document.body.style.overflow = "";
+        document.removeEventListener("keydown", onPictureKey);
       }
+    }
+    function pictureOverlay() { return document.querySelector(".soarshelf-updater.su-lightbox"); }
+    $scope.$watch("preview", function (v) {
+      lockPage(v >= 0);
+      if (v >= 0) $timeout(function () {
+        var el = pictureOverlay();
+        if (el && el.parentNode !== document.body) document.body.appendChild(el);
+      });
+    });
+    $scope.$on("$destroy", function () {
+      lockPage(false);
+      var el = pictureOverlay();
+      if (el && el.parentNode === document.body) el.parentNode.removeChild(el);
+    });
+
+    // Install and update are two steps: the first click names what will happen (row.pending), the confirm runs it.
+    var PAGE_CONNECTORS = "/connectors";
+    // The collection each playbook install created, by slug (survives a refresh that rebuilds the row objects).
+    var collectionBySlug = {};
+    function collectionPage(uuid) { return "/playbooks/collections/" + encodeURIComponent(uuid); }
+    $scope.primaryAction = function (row) {
+      if (!row) return "";
+      if (row.type === "widget") {
+        if (!$scope.byow) return "";
+        return row.canUpdate ? "Update" : (row.canInstall ? "Install" : "");
+      }
+      if (row.type === "connector") {
+        if (!$scope.customConnectors) return "";
+        return row.canUpdateConnector ? "Update" : (row.canInstall ? "Install" : "");
+      }
+      if (row.type === "solution-pack" || row.type === "playbook") return row.canInstall ? "Install" : "";
+      return "";
+    };
+    function pendingFor(row) {
+      var label = $scope.primaryAction(row);
+      if (!label) return null;
+      var t = row.title || row.slug;
+      var v = row.version || "";
+      var upd = label === "Update";
+      var imports = row.previewText ? " Imports " + row.previewText.toLowerCase() + "." : "";
+      if (row.type === "widget") {
+        return { label: label, run: "update", summary: upd
+          ? "Replaces the installed " + t + " with " + v + "."
+          : "Adds " + t + " " + v + " to this FortiSOAR." };
+      }
+      if (row.type === "connector") {
+        return upd
+          ? { label: label, run: "updateConnector", summary: "Replaces " + t + " with " + v + ". The replace can remove its configurations, so check them on the Connectors page afterwards." }
+          : { label: label, run: "installConnector", summary: "Adds the connector " + t + " " + v + ". No configuration is created; add one after the install." };
+      }
+      if (row.type === "solution-pack") return { label: label, run: "installItem", summary: "Adds the solution pack " + t + " " + v + "." + imports };
+      return { label: label, run: "installItem", summary: "Adds " + t + " to this FortiSOAR." + imports };
+    }
+    $scope.requestInstall = function (row, ev) {
+      if (ev) ev.stopPropagation();
+      if (row) row.pending = pendingFor(row);
+    };
+    $scope.cancelInstall = function (row, ev) {
+      if (ev) ev.stopPropagation();
+      if (row) row.pending = null;
+    };
+    $scope.confirmInstall = function (row, ev) {
+      if (ev) ev.stopPropagation();
+      if (!row || !row.pending) return $q.when(false);
+      var run = row.pending.run;
+      row.pending = null;
+      if (run === "update") return $scope.update(row);
+      if (run === "updateConnector") return $scope.updateConnector(row);
+      if (run === "installConnector") return $scope.installConnector(row);
+      return $scope.installItem(row);
+    };
+    // The next step after a successful install: a connector needs a configuration; a playbook collection can be opened.
+    $scope.nextLabel = function (row) {
+      if (!row || $scope.toneOf(row.slug) !== "ok") return "";
+      if (row.type === "connector") return "Add a configuration";
+      if (row.type === "playbook" && collectionBySlug[row.slug]) return "Open collection";
+      return "";
+    };
+    $scope.nextHref = function (row) {
+      if (!$scope.nextLabel(row)) return "";
+      return row.type === "connector" ? PAGE_CONNECTORS : collectionPage(collectionBySlug[row.slug]);
     };
 
     $scope.refresh();
