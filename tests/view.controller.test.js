@@ -17,7 +17,7 @@ global.window.soarshelfModel = require("../widget/widgetAssets/js/soarshelfModel
 global.window.soarshelfWizard = require("../widget/widgetAssets/js/soarshelfWizard.js");
 require("../widget/view.controller.js");
 
-const CTRL = "soarshelfUpdater107DevCtrl";
+const CTRL = "soarshelfUpdater108DevCtrl";
 const ngModule = window.angular.mock.module; // eslint-disable-line no-undef
 const ngInject = window.angular.mock.inject; // eslint-disable-line no-undef
 
