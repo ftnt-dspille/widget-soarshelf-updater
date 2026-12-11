@@ -218,10 +218,20 @@
 .soarshelf-updater .su-shot span { font-size: 11.5px; color: var(--text-dim); padding: 6px 8px; }
 
 /* Lightbox (inside the widget root) */
-.soarshelf-updater .su-lightbox { position: fixed; inset: 0; z-index: 20; background: color-mix(in srgb, var(--soar-bg) 92%, transparent); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 24px; }
-.soarshelf-updater .su-lightbox img { max-width: 100%; max-height: calc(100% - 70px); border-radius: var(--radius-sm); border: 1px solid var(--border-hi); background: var(--bg-1); }
-.soarshelf-updater .su-lightbox-bar { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--text-dim); }
-.soarshelf-updater .su-lightbox-close { position: absolute; top: 14px; right: 14px; }
+.soarshelf-updater.su-lightbox { position: fixed; inset: 0; z-index: 2000; margin: 0; padding: 0; max-width: none; border-radius: 0; overflow: hidden; background: color-mix(in srgb, black 90%, var(--soar-bg)); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; }
+.soarshelf-updater.su-lightbox img { display: block; width: auto; height: auto; max-width: 92vw; max-height: 84vh; object-fit: contain; border-radius: var(--radius-sm); border: 1px solid var(--border-hi); background: var(--bg-1); }
+.soarshelf-updater .su-lightbox-bar { font-size: 12px; color: var(--text-dim); }
+.soarshelf-updater .su-lightbox-close { position: absolute; top: 16px; right: 16px; }
+.soarshelf-updater .su-lightbox-arrow { position: absolute; top: 50%; transform: translateY(-50%); width: 40px; height: 40px; padding: 0; display: flex; align-items: center; justify-content: center; }
+.soarshelf-updater .su-lightbox-prev { left: 16px; }
+.soarshelf-updater .su-lightbox-next { right: 16px; }
+.soarshelf-updater .su-confirm { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 14px; margin: 10px 0; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--accent-dim); border: 1px solid var(--accent-line); font-size: 12px; color: var(--text); }
+.soarshelf-updater .su-confirm-btns { display: flex; gap: 8px; }
+.soarshelf-updater .su-next { margin-top: 8px; font-size: 12px; }
+.soarshelf-updater .su-act { width: 1%; white-space: nowrap; }
+.soarshelf-updater .su-row-sub > td { padding: 0 14px 12px; }
+.soarshelf-updater .su-card-action { align-self: flex-start; margin-top: 4px; }
+.soarshelf-updater .su-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 @media (max-width: 900px) {
   .soarshelf-updater .su-kpis { grid-template-columns: repeat(2, 1fr); }
@@ -349,10 +359,11 @@
           <th class="num" aria-sort="{{ ariaSort('installed') }}"><button type="button" class="su-sort" data-testid="su-sort-installed" ng-click="sortBy('installed')">Installed <i class="ic ic-sort" aria-hidden="true"></i></button></th>
           <th class="num" aria-sort="{{ ariaSort('latest') }}"><button type="button" class="su-sort" data-testid="su-sort-latest" ng-click="sortBy('latest')">Latest <i class="ic ic-sort" aria-hidden="true"></i></button></th>
           <th aria-sort="{{ ariaSort('status') }}"><button type="button" class="su-sort" data-testid="su-sort-status" ng-click="sortBy('status')">Status <i class="ic ic-sort" aria-hidden="true"></i></button></th>
+          <th class="su-act"><span class="su-sr">Action</span></th>
         </tr>
       </thead>
-      <tbody>
-        <tr class="su-row" ng-repeat="row in rows track by row.slug" data-testid="su-row" tabindex="0"
+      <tbody ng-repeat="row in rows track by row.slug">
+        <tr class="su-row" data-testid="su-row" tabindex="0"
             ng-class="{active: selected.slug === row.slug}" ng-click="openDetail(row)"
             ng-keydown="$event.key === 'Enter' && openDetail(row)" aria-label="{{ row.title }}, open details">
           <td>
@@ -368,6 +379,22 @@
           <td class="num"><span class="su-ver">{{ row.installed ? (row.installed.version || 'Installed') : '-' }}</span></td>
           <td class="num"><span class="su-ver">{{ row.version || '-' }}</span></td>
           <td><span class="su-badge {{ row.statusTone }}" data-testid="su-status">{{ row.statusLabel }}</span></td>
+          <td class="su-act"><button type="button" class="su-btn primary su-row-action" data-testid="su-row-action" ng-if="primaryAction(row) && !row.pending" ng-click="requestInstall(row, $event)">{{ primaryAction(row) }}</button></td>
+        </tr>
+        <tr class="su-row-sub" data-testid="su-row-sub" ng-if="row.pending || progress[row.slug]">
+          <td colspan="6">
+            <div class="su-confirm" data-testid="su-row-confirm" ng-if="row.pending">
+              <span>{{ row.pending.summary }}</span>
+              <div class="su-confirm-btns">
+                <button type="button" class="su-btn primary" data-testid="su-row-confirm-go" ng-click="confirmInstall(row, $event)">{{ row.pending.label }}</button>
+                <button type="button" class="su-btn" data-testid="su-row-confirm-cancel" ng-click="cancelInstall(row, $event)">Cancel</button>
+              </div>
+            </div>
+            <div class="su-progress {{ toneOf(row.slug) }}" data-testid="su-row-progress" ng-if="!row.pending && progress[row.slug]">
+              {{ progress[row.slug] }}
+              <a class="su-link" ng-if="nextLabel(row)" ng-href="{{ nextHref(row) }}" data-testid="su-row-next" ng-click="$event.stopPropagation()">{{ nextLabel(row) }} <i class="ic ic-right" aria-hidden="true"></i></a>
+            </div>
+          </td>
         </tr>
       </tbody>
     </table>
@@ -387,6 +414,15 @@
       <div class="su-card-type">{{ typeLabel(row.type) }}</div>
       <div class="su-card-versions">Installed <b>{{ row.installed ? (row.installed.version || 'yes') : 'no' }}</b> &middot; Latest <b>{{ row.version || '-' }}</b></div>
       <div class="su-card-summary">{{ row.summary }}</div>
+      <button type="button" class="su-btn primary su-card-action" data-testid="su-card-action" ng-if="primaryAction(row) && !row.pending" ng-click="requestInstall(row, $event)">{{ primaryAction(row) }}</button>
+      <div class="su-confirm" data-testid="su-card-confirm" ng-if="row.pending" ng-click="$event.stopPropagation()">
+        <span>{{ row.pending.summary }}</span>
+        <div class="su-confirm-btns">
+          <button type="button" class="su-btn primary" data-testid="su-card-confirm-go" ng-click="confirmInstall(row, $event)">{{ row.pending.label }}</button>
+          <button type="button" class="su-btn" data-testid="su-card-confirm-cancel" ng-click="cancelInstall(row, $event)">Cancel</button>
+        </div>
+      </div>
+      <div class="su-progress {{ toneOf(row.slug) }}" data-testid="su-card-progress" ng-if="!row.pending && progress[row.slug]">{{ progress[row.slug] }}</div>
     </div>
   </div>
 
@@ -419,28 +455,36 @@
           <dt ng-if="selected.detail.minVersion">Needs FortiSOAR</dt><dd ng-if="selected.detail.minVersion">{{ selected.detail.minVersion }} or later</dd>
         </dl>
         <div class="su-progress {{ toneOf(selected.slug) }}" data-testid="su-progress" ng-if="progress[selected.slug]">{{ progress[selected.slug] }}</div>
+        <div class="su-next" ng-if="nextLabel(selected)"><a class="su-link" data-testid="su-next-step" ng-href="{{ nextHref(selected) }}">{{ nextLabel(selected) }} <i class="ic ic-right" aria-hidden="true"></i></a></div>
       </div>
 
       <div class="su-section" data-testid="su-drawer-actions">
         <div class="su-section-title">Action</div>
+        <div class="su-confirm" ng-if="selected.pending" data-testid="su-confirm">
+          <span>{{ selected.pending.summary }}</span>
+          <div class="su-confirm-btns">
+            <button type="button" class="su-btn primary" data-testid="su-confirm-go" ng-click="confirmInstall(selected, $event)">{{ selected.pending.label }}</button>
+            <button type="button" class="su-btn" data-testid="su-confirm-cancel" ng-click="cancelInstall(selected, $event)">Cancel</button>
+          </div>
+        </div>
         <div class="su-actions">
-          <button type="button" class="su-btn primary" data-testid="su-update" ng-if="selected.canUpdate && byow && selected.type === 'widget'" ng-click="update(selected)">Update to {{ selected.version }}</button>
-          <button type="button" class="su-btn primary" data-testid="su-install" ng-if="selected.canInstall && selected.type === 'widget' && byow" ng-click="update(selected)">Install</button>
+          <button type="button" class="su-btn primary" data-testid="su-update" ng-if="selected.canUpdate && byow && selected.type === 'widget'" ng-click="requestInstall(selected, $event)">Update to {{ selected.version }}</button>
+          <button type="button" class="su-btn primary" data-testid="su-install" ng-if="selected.canInstall && selected.type === 'widget' && byow" ng-click="requestInstall(selected, $event)">Install</button>
           <span class="su-muted" data-testid="su-byow-off" ng-if="(selected.canUpdate || selected.canInstall) && selected.type === 'widget' && !byow">
             Needs Build Your Own Widget. <a class="su-link" ng-href="{{ selected.downloadUrl }}" target="_blank" rel="noopener" data-testid="su-download">Download from soarshelf <i class="ic ic-external" aria-hidden="true"></i></a>
           </span>
 
-          <button type="button" class="su-btn primary" data-testid="su-connector-update-btn" ng-if="selected.canUpdateConnector && customConnectors" ng-click="updateConnector(selected)">Update to {{ selected.version }}</button>
+          <button type="button" class="su-btn primary" data-testid="su-connector-update-btn" ng-if="selected.canUpdateConnector && customConnectors" ng-click="requestInstall(selected, $event)">Update to {{ selected.version }}</button>
           <span class="su-muted" data-testid="su-connector-update" ng-if="selected.type === 'connector' && selected.status === 'update-available' && !(selected.canUpdateConnector && customConnectors)">
             Update in FortiSOAR.
             <a class="su-link" ng-if="selected.downloadUrl" ng-href="{{ selected.downloadUrl }}" target="_blank" rel="noopener">Download from soarshelf <i class="ic ic-external" aria-hidden="true"></i></a>
           </span>
-          <button type="button" class="su-btn primary" data-testid="su-connector-install" ng-if="selected.canInstall && selected.type === 'connector' && customConnectors" ng-click="installConnector(selected)">Install</button>
+          <button type="button" class="su-btn primary" data-testid="su-connector-install" ng-if="selected.canInstall && selected.type === 'connector' && customConnectors" ng-click="requestInstall(selected, $event)">Install</button>
           <span class="su-muted" data-testid="su-connector-install-off" ng-if="selected.canInstall && selected.type === 'connector' && !customConnectors">
             Needs custom connectors. <a class="su-link" ng-href="{{ selected.downloadUrl }}" target="_blank" rel="noopener">Download from soarshelf <i class="ic ic-external" aria-hidden="true"></i></a>
           </span>
 
-          <button type="button" class="su-btn primary" data-testid="su-item-install" ng-if="selected.canInstall && (selected.type === 'solution-pack' || selected.type === 'playbook')" ng-click="installItem(selected)">Install</button>
+          <button type="button" class="su-btn primary" data-testid="su-item-install" ng-if="selected.canInstall && (selected.type === 'solution-pack' || selected.type === 'playbook')" ng-click="requestInstall(selected, $event)">Install</button>
           <button type="button" class="su-btn" data-testid="su-item-replace" ng-if="selected.canReplace && !selected.replaceAsk" ng-click="askReplace(selected)">Replace...</button>
           <span class="su-replace" data-testid="su-item-replace-confirm" ng-if="selected.replaceAsk">
             <span>{{ selected.type === 'playbook' ? 'Replace the installed collection? Its playbooks are deleted first.' : 'Install this pack over the one on the box?' }}</span>
@@ -521,16 +565,12 @@
       </div>
     </div>
 
-    <div class="su-lightbox" ng-if="preview >= 0 && selected.shots[preview]" data-testid="su-lightbox" role="dialog" aria-label="Picture preview">
-      <button type="button" class="su-btn su-lightbox-close" data-testid="su-lightbox-close" aria-label="Close picture" ng-click="closePreview()">
-        <i class="ic ic-close" aria-hidden="true"></i>
-      </button>
+    <div class="soarshelf-updater su-lightbox" ng-if="preview >= 0 && selected.shots[preview]" data-testid="su-lightbox" role="dialog" aria-modal="true" aria-label="Picture preview" ng-click="backdropClose($event)">
+      <button type="button" class="su-btn su-lightbox-close" data-testid="su-lightbox-close" aria-label="Close picture" ng-click="closePreview()"><i class="ic ic-close" aria-hidden="true"></i></button>
+      <button type="button" class="su-btn su-lightbox-arrow su-lightbox-prev" data-testid="su-lightbox-prev" aria-label="Previous picture" ng-click="stepPreview(-1)"><i class="ic ic-left" aria-hidden="true"></i></button>
       <img ng-src="{{ selected.shots[preview].src }}" alt="{{ selected.shots[preview].caption }}" data-testid="su-lightbox-img">
-      <div class="su-lightbox-bar">
-        <button type="button" class="su-btn ghost" data-testid="su-lightbox-prev" aria-label="Previous picture" ng-click="stepPreview(-1)"><i class="ic ic-left" aria-hidden="true"></i></button>
-        <span>{{ selected.shots[preview].caption }} ({{ preview + 1 }} of {{ selected.shots.length }})</span>
-        <button type="button" class="su-btn ghost" data-testid="su-lightbox-next" aria-label="Next picture" ng-click="stepPreview(1)"><i class="ic ic-right" aria-hidden="true"></i></button>
-      </div>
+      <button type="button" class="su-btn su-lightbox-arrow su-lightbox-next" data-testid="su-lightbox-next" aria-label="Next picture" ng-click="stepPreview(1)"><i class="ic ic-right" aria-hidden="true"></i></button>
+      <div class="su-lightbox-bar"><span>{{ selected.shots[preview].caption }} ({{ preview + 1 }} of {{ selected.shots.length }})</span></div>
     </div>
   </aside>
 </div>

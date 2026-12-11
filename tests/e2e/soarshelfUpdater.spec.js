@@ -331,14 +331,41 @@ test.describe('soarshelfUpdater', () => {
     await drawer.getByTestId('su-shot').nth(1).click();
     const big = page.getByTestId('su-lightbox');
     await expect(big).toBeVisible();
+    expect(await big.evaluate((el) => el.parentElement === document.body)).toBe(true);
     await expect(page.getByTestId('su-lightbox-img')).toHaveAttribute('src', /\/shots\/2\.png$/);
+    const hit = await page.evaluate(() => {
+      const r = document.querySelector('[data-testid="su-lightbox-img"]').getBoundingClientRect();
+      const el = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return !!(el && el.closest('[data-testid="su-lightbox"]'));
+    });
+    expect(hit).toBe(true);
     await page.getByTestId('su-lightbox-prev').click();
     await expect(page.getByTestId('su-lightbox-img')).toHaveAttribute('src', /\/shots\/1\.png$/);
     await page.getByTestId('su-lightbox-close').click();
     await expect(big).toHaveCount(0);
+    expect(await page.evaluate(() => document.body.style.overflow)).toBe('');
     await expect(drawer).toBeVisible();
     await page.getByTestId('su-drawer-close').click();
     await expect(page.getByTestId('su-drawer')).toHaveCount(0);
+  });
+
+  test('Install asks first, Cancel installs nothing, and the row button shows the same confirmation', async ({ page }) => {
+    const state = startState();
+    await mountBox(page, state, catalogFor());
+    await mountWidget(page, id, ALL);
+
+    const row = await openRow(page, 'Mini demo pack');
+    await row.getByTestId('su-item-install').click();
+    await expect(row.getByTestId('su-confirm')).toContainText('1 playbook');
+    await row.getByTestId('su-confirm-cancel').click();
+    await expect(row.getByTestId('su-confirm')).toHaveCount(0);
+    expect(state.writes.find((w) => w.what === 'upload')).toBeUndefined();
+    await page.getByTestId('su-drawer-close').click();
+    const listed = page.getByTestId('su-row').filter({ hasText: 'Mini demo pack' });
+    await listed.getByTestId('su-row-action').click();
+    await expect(page.getByTestId('su-row-confirm')).toBeVisible();
+    await page.getByTestId('su-row-confirm-go').click();
+    await expect(page.getByTestId('su-row-progress')).toContainText('Installed Mini demo pack');
   });
 
   test('installs a playbook collection and reads back its playbooks', async ({ page }) => {
@@ -348,12 +375,14 @@ test.describe('soarshelfUpdater', () => {
 
     const row = await openRow(page, 'Approve before block');
     await row.getByTestId('su-item-install').click();
+    await row.getByTestId('su-confirm-go').click();
     await expect(row.getByTestId('su-progress')).toHaveText('Installed 1 collection, 2 playbooks.');
     const post = state.writes.find((w) => w.what === 'collection-post');
     expect(post.body.name).toBe('Compiler Examples');
     expect(post.body.id).toBeUndefined();
     expect(post.body.workflows).toHaveLength(2);
     await expect(row.getByTestId('su-status')).toHaveText('Installed');
+    await expect(row.getByTestId('su-next-step')).toHaveText(/Open collection/);
   });
 
   test('installs a solution pack through the import job and reads the pack back', async ({ page }) => {
@@ -363,6 +392,7 @@ test.describe('soarshelfUpdater', () => {
 
     const row = await openRow(page, 'Mini demo pack');
     await row.getByTestId('su-item-install').click();
+    await row.getByTestId('su-confirm-go').click();
     await expect(row.getByTestId('su-progress')).toHaveText('Installed Mini demo pack 1.0.0 (1 playbook in the pack).');
     const up = state.writes.find((w) => w.what === 'upload');
     expect(up.type).toBe('solutionpack');
@@ -378,6 +408,7 @@ test.describe('soarshelfUpdater', () => {
 
     const row = await openRow(page, 'Jinja editor');
     await row.getByTestId('su-install').click();
+    await row.getByTestId('su-confirm-go').click();
     await expect(row.getByTestId('su-progress')).toHaveText('Installed. Add it to a dashboard or view from the widget library.');
     expect(state.writes.find((w) => w.what === 'widget-publish')).toBeTruthy();
   });
@@ -389,6 +420,7 @@ test.describe('soarshelfUpdater', () => {
 
     const row = await openRow(page, 'SOCaaS');
     await row.getByTestId('su-connector-update-btn').click();
+    await row.getByTestId('su-confirm-go').click();
     await expect(row.getByTestId('su-progress')).toHaveText('Updated to 2.0.0. Configurations kept: 1.');
     expect(state.writes.find((w) => w.what === 'upload' && w.type === 'connector').replace).toBe('true');
   });
@@ -480,6 +512,7 @@ test.describe('soarshelfUpdater', () => {
 
     const row = await openRow(page, 'Mini demo pack');
     await row.getByTestId('su-item-install').click();
+    await row.getByTestId('su-confirm-go').click();
     await expect(row.getByTestId('su-progress')).toContainText('would change the schema', { timeout: 45000 });
     expect(state.writes.find((w) => w.what === 'trigger')).toBeUndefined();
     expect(state.writes.find((w) => w.what === 'discard-job')).toBeTruthy();
