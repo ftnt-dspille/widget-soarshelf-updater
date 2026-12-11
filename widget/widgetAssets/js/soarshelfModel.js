@@ -247,6 +247,11 @@
   // with replace=True over JWT). $replace=true re-installs the same name over the
   // installed connector; the box keeps its configurations (probed on the lab box).
   // A new install (nothing of that name on the box) sends $replace=false, so it can never remove anything.
+  // Content Hub install by name + version (pyfsr install's call): the restore after a failed replace.
+  function connectorHubInstallUrl() {
+    return "/api/3/solutionpacks/install";
+  }
+
   function connectorInstallUrl(fresh) {
     return "/api/3/solutionpacks/install?$type=connector&$replace=" + (fresh ? "false" : "true");
   }
@@ -451,6 +456,7 @@
     isPublished: isPublished,
     findInstalledConnector: findInstalledConnector,
     connectorInstallUrl: connectorInstallUrl,
+    connectorHubInstallUrl: connectorHubInstallUrl,
     connectorConfigsUrl: connectorConfigsUrl,
     configRows: configRows,
     connectorUpdateRefusal: connectorUpdateRefusal,
