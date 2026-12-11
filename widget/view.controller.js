@@ -188,15 +188,58 @@
       return $q.when(packInfoCache[dl.sha256]);
     }
 
-    // Not-installed items are hidden unless the settings or the "Show available" toggle ask for them.
+    // Browse state. The type chips start from the "Types to show" setting. The "All" status
+    // includes not-installed items only when the setting "Also show ... not installed" is on;
+    // the "Not installed" chip always shows them.
     $scope.showAvailable = $scope.config.showNotInstalled === true;
+    $scope.filters = { query: "" };
+    $scope.statusFilter = "all";
+    $scope.viewMode = "table";
+    $scope.sort = { key: "title", dir: "asc" };
+    $scope.typeOn = {};
+    M.TYPES.forEach(function (t) { $scope.typeOn[t] = ($scope.config.types || []).indexOf(t) !== -1; });
+    $scope.typeLabel = M.typeLabel;
+    $scope.typeList = M.TYPES;
+    $scope.selected = null;
+    $scope.preview = -1;
+
     function applyFilter() {
-      $scope.rows = ($scope.allRows || []).filter(function (r) { return $scope.showAvailable || r.installed; });
-      $scope.counts = M.summarize($scope.rows);
-      $scope.availableCount = ($scope.allRows || []).filter(function (r) { return !r.installed; }).length;
+      var all = $scope.allRows || [];
+      var typed = all.filter(function (r) { return $scope.typeOn[r.type]; });
+      $scope.rows = M.sortRows(typed.filter(function (r) {
+        return M.matchesQuery(r, $scope.filters.query) && M.matchesStatus(r, $scope.statusFilter, $scope.showAvailable);
+      }), $scope.sort.key, $scope.sort.dir);
+      $scope.counts = M.summarize(typed);
+      $scope.availableCount = typed.filter(function (r) { return !r.installed; }).length;
+      $scope.typeCounts = {};
+      M.TYPES.forEach(function (t) { $scope.typeCounts[t] = all.filter(function (r) { return r.type === t; }).length; });
+      $scope.statusCounts = {
+        all: typed.filter(function (r) { return M.matchesStatus(r, "all", $scope.showAvailable); }).length,
+        installed: typed.filter(function (r) { return M.matchesStatus(r, "installed"); }).length,
+        update: typed.filter(function (r) { return M.matchesStatus(r, "update"); }).length,
+        notInstalled: typed.filter(function (r) { return M.matchesStatus(r, "notInstalled"); }).length
+      };
+      $scope.filtersActive = !!$scope.filters.query || $scope.statusFilter !== "all" || M.TYPES.some(function (t) {
+        return $scope.typeOn[t] !== (($scope.config.types || []).indexOf(t) !== -1);
+      });
     }
-    $scope.toggleAvailable = function () {
-      $scope.showAvailable = !$scope.showAvailable;
+    $scope.applyFilter = applyFilter;
+    $scope.toggleChip = function (type) { $scope.typeOn[type] = !$scope.typeOn[type]; applyFilter(); };
+    $scope.setStatus = function (s) { $scope.statusFilter = s; applyFilter(); };
+    $scope.setView = function (v) { $scope.viewMode = v === "cards" ? "cards" : "table"; };
+    $scope.sortBy = function (key) {
+      if ($scope.sort.key === key) $scope.sort.dir = $scope.sort.dir === "asc" ? "desc" : "asc";
+      else $scope.sort = { key: key, dir: "asc" };
+      applyFilter();
+    };
+    $scope.ariaSort = function (key) {
+      if ($scope.sort.key !== key) return "none";
+      return $scope.sort.dir === "asc" ? "ascending" : "descending";
+    };
+    $scope.clearFilters = function () {
+      $scope.filters.query = "";
+      $scope.statusFilter = "all";
+      M.TYPES.forEach(function (t) { $scope.typeOn[t] = ($scope.config.types || []).indexOf(t) !== -1; });
       applyFilter();
     };
 
@@ -212,6 +255,10 @@
       row.statusTone = view.tone;
       row.pageUrl = M.itemPageUrl(row.slug);
       row.downloadUrl = d && d.download ? M.downloadUrl(base(), d.download) : "";
+      row.iconUrl = d && d.icon ? (/^https?:/.test(d.icon) ? d.icon : base() + d.icon) : "";
+      row.summary = row.summary || (d && d.summary) || "";
+      row.tags = (d && d.tags) || row.tags || [];
+      row.searchText = M.searchTextOf(row, d);
       return row;
     }
 
@@ -241,7 +288,8 @@
         $scope.customConnectors = all[3].connectors === true;
         var packs = all[4];
         var boxCollections = all[5];
-        var rows = M.catalogRows(index, $scope.config.types);
+        // Every type is read; the type chips and the "Types to show" setting filter what is listed.
+        var rows = M.catalogRows(index, M.TYPES);
         return $q.all(rows.map(function (row) {
           return loadDetail(row.slug).then(function (d) {
             row.keyName = null;
@@ -297,6 +345,12 @@
         })).then(function (done) {
           $scope.allRows = done;
           applyFilter();
+          // Keep the open detail panel on the fresh row (install actions refresh the list).
+          if ($scope.selected) {
+            var again = done.filter(function (r) { return r.slug === $scope.selected.slug; })[0];
+            $scope.selected = again || null;
+            if (again) decorateSections(again);
+          }
           $scope.catalogReadAt = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
         });
       }).catch(function () {
@@ -540,13 +594,7 @@
           return pollPackJob(job, { start: Date.now(), driven: false, tries: 0 });
         })
         .then(function () {
-          return loadInstalledPacks().then(function (packs) {
-            var hit = W.findPack(packs, manifest.name);
-            if (!hit || hit.version !== manifest.version) {
-              throw new Error("The pack was imported but the box does not list " + manifest.version + " yet. Check Content Hub.");
-            }
-            return hit;
-          });
+          return readBackPack(row, manifest, 0);
         })
         .then(function () {
           $scope.progress[row.slug] = "Installed " + manifest.label + " " + manifest.version + " (" +
@@ -714,6 +762,76 @@
         return $timeout(function () {}, 1000).then(function () { return waitForLive(name, version, tries + 1); });
       });
     }
+
+    // Read a solution pack back by name and version. The box can take a while to list the new
+    // version after the import job reports done, so the read is retried on a backoff whose waits
+    // add up to about 60 s; only then is it reported. A box that could not be asked (null) counts
+    // as not listed yet.
+    function readBackPack(row, manifest, i) {
+      return loadInstalledPacks().then(function (packs) {
+        var hit = packs ? W.findPack(packs, manifest.name) : null;
+        if (hit && hit.version === manifest.version) return hit;
+        var waits = M.PACK_READBACK_WAITS_MS;
+        if (i >= waits.length) {
+          throw new Error("The pack was imported but the box does not list " + manifest.version + " yet. Check Content Hub.");
+        }
+        $scope.progress[row.slug] = "Waiting for the box to list " + manifest.label + " " + manifest.version +
+          " (check " + (i + 1) + " of " + waits.length + ")...";
+        return $timeout(function () {}, waits[i]).then(function () { return readBackPack(row, manifest, i + 1); });
+      });
+    }
+
+    // ---- Detail panel -----------------------------------------------------
+    // Everything the panel shows comes from the catalogue item (ItemDetail): its description
+    // as sections, screenshots, changelog, setup steps and dependencies. Nothing is invented.
+    function shotCaption(name) {
+      var s = String(name || "").replace(/^images\//, "").replace(/\.[a-z]+$/i, "").replace(/^\d+-/, "").replace(/-/g, " ");
+      return s.charAt(0).toUpperCase() + s.slice(1);
+    }
+    function decorateSections(row) {
+      var d = row.detail || {};
+      var deps = d.dependencies || {};
+      row.sections = M.markdownSections(d.description);
+      row.shots = (d.screenshots || []).map(function (s) {
+        return { src: base() + s.path, caption: shotCaption(s.name) };
+      });
+      row.changes = (d.changelog || []).map(function (c) {
+        return { version: c.version, date: c.date, notes: M.plainText(c.notes) };
+      });
+      row.setupSteps = (d.setup || []).map(function (s) {
+        return { kind: s.kind, title: s.title, sections: M.markdownSections(s.detail) };
+      });
+      row.depConnectors = deps.connectors || [];
+      row.depPacks = deps.solutionPacks || [];
+      row.depModules = deps.modules || [];
+      return row;
+    }
+
+    $scope.openDetail = function (row) {
+      $scope.selected = decorateSections(row);
+      $scope.preview = -1;
+    };
+    $scope.closeDetail = function () {
+      $scope.selected = null;
+      $scope.preview = -1;
+    };
+    $scope.openPreview = function (i) { $scope.preview = i; };
+    $scope.closePreview = function () { $scope.preview = -1; };
+    $scope.stepPreview = function (by) {
+      var n = $scope.selected && $scope.selected.shots ? $scope.selected.shots.length : 0;
+      if (!n) return;
+      $scope.preview = ($scope.preview + by + n) % n;
+    };
+    // Keys inside the drawer: Escape closes the picture, then the drawer; arrows step through pictures.
+    $scope.onDetailKey = function (ev) {
+      if (ev.key === "Escape") {
+        if ($scope.preview >= 0) $scope.closePreview(); else $scope.closeDetail();
+      } else if ($scope.preview >= 0 && ev.key === "ArrowRight") {
+        $scope.stepPreview(1);
+      } else if ($scope.preview >= 0 && ev.key === "ArrowLeft") {
+        $scope.stepPreview(-1);
+      }
+    };
 
     $scope.refresh();
   }

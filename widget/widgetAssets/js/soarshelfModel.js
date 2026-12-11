@@ -41,7 +41,10 @@
     return items
       .filter(function (i) { return i && want.indexOf(i.type) !== -1; })
       .map(function (i) {
-        return { slug: i.slug, type: i.type, title: i.title || i.displayName || i.slug, version: i.version || "" };
+        return {
+          slug: i.slug, type: i.type, title: i.title || i.displayName || i.slug, version: i.version || "",
+          summary: i.summary || "", tags: i.tags || [], published: i.published || "", updated: i.updated || ""
+        };
       });
   }
 
@@ -307,7 +310,134 @@
     });
   }
 
+  // ---- Catalogue browsing (search, filters, sort, detail sections) ----------
+
+  var TYPE_LABELS = {
+    "widget": "Widget",
+    "connector": "Connector",
+    "solution-pack": "Solution pack",
+    "playbook": "Playbook collection"
+  };
+  function typeLabel(type) {
+    return TYPE_LABELS[type] || String(type || "");
+  }
+
+  // Inline markdown reduced to plain text: bold and code marks are dropped, links keep their label.
+  function plainText(s) {
+    return String(s || "")
+      .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+      .replace(/\*\*([^*]+)\*\*/g, "$1")
+      .replace(/`([^`]+)`/g, "$1")
+      .trim();
+  }
+
+  // Markdown to plain blocks the view can print with interpolation (never innerHTML):
+  // [{heading, blocks: [{type: "p", text} | {type: "ul", items} | {type: "code", text}]}].
+  // Every heading starts a section; text before the first heading goes in a section with no heading.
+  function markdownSections(md) {
+    var lines = String(md || "").replace(/\r/g, "").split("\n");
+    var sections = [{ heading: "", blocks: [] }];
+    var cur = sections[0];
+    var para = [];
+    var list = null;
+    var code = null;
+    function flushPara() {
+      if (para.length) { cur.blocks.push({ type: "p", text: plainText(para.join(" ")) }); para = []; }
+    }
+    function flushList() {
+      if (list) { cur.blocks.push({ type: "ul", items: list }); list = null; }
+    }
+    lines.forEach(function (line) {
+      if (code !== null) {
+        if (/^\s*```/.test(line)) { cur.blocks.push({ type: "code", text: code.join("\n") }); code = null; }
+        else code.push(line);
+        return;
+      }
+      if (/^\s*```/.test(line)) { flushPara(); flushList(); code = []; return; }
+      var h = /^(#{1,6})\s+(.*)$/.exec(line);
+      if (h) {
+        flushPara(); flushList();
+        cur = { heading: plainText(h[2]), blocks: [] };
+        sections.push(cur);
+        return;
+      }
+      var li = /^\s*[-*]\s+(.*)$/.exec(line);
+      if (li) {
+        flushPara();
+        if (!list) list = [];
+        list.push(plainText(li[1]));
+        return;
+      }
+      if (!line.trim()) { flushPara(); flushList(); return; }
+      flushList();
+      para.push(line.trim());
+    });
+    if (code !== null) cur.blocks.push({ type: "code", text: code.join("\n") });
+    flushPara();
+    flushList();
+    return sections.filter(function (s) { return s.heading || s.blocks.length; });
+  }
+
+  // Text a row is searched on: title, display name, summary, type, tags and the full description.
+  function searchTextOf(row, detail) {
+    return [row.title, row.displayName, row.summary, typeLabel(row.type), row.type,
+      ((row.tags || []).join(" ")), (detail && detail.description) || ""].join(" ").toLowerCase();
+  }
+  // Every word of the query must appear in the row's search text.
+  function matchesQuery(row, query) {
+    var words = String(query || "").trim().toLowerCase().split(/\s+/).filter(Boolean);
+    if (!words.length) return true;
+    var hay = row.searchText || "";
+    return words.every(function (w) { return hay.indexOf(w) !== -1; });
+  }
+
+  // Status filter: all (installed and updates, plus not-installed when showNotInstalled),
+  // installed, update (an update is available), notInstalled.
+  function matchesStatus(row, filter, showNotInstalled) {
+    if (filter === "installed") return !!row.installed;
+    if (filter === "update") return row.status === "update-available";
+    if (filter === "notInstalled") return !row.installed;
+    return !!row.installed || !!showNotInstalled;
+  }
+
+  var SORT_KEYS = ["title", "type", "installed", "latest", "status"];
+  function installedVersion(row) {
+    return (row.installed && row.installed.version) || "";
+  }
+  // Sorted copy. Version columns compare by version; text columns by locale-free lower case.
+  function sortRows(rows, key, dir) {
+    var k = SORT_KEYS.indexOf(key) === -1 ? "title" : key;
+    var sign = dir === "desc" ? -1 : 1;
+    var value = function (r) {
+      if (k === "title") return String(r.title || "").toLowerCase();
+      if (k === "type") return typeLabel(r.type).toLowerCase();
+      if (k === "installed") return installedVersion(r);
+      if (k === "latest") return String(r.version || "");
+      return String(r.statusLabel || "").toLowerCase();
+    };
+    return (rows || []).slice().sort(function (a, b) {
+      var va = value(a), vb = value(b);
+      var c = (k === "installed" || k === "latest") ? compareVersions(va, vb) : (va < vb ? -1 : va > vb ? 1 : 0);
+      if (c === 0) c = String(a.title || "").toLowerCase() < String(b.title || "").toLowerCase() ? -1 : 1;
+      return c * sign;
+    });
+  }
+
+  // Waits, in milliseconds, between read-backs of a solution pack after its import job reports
+  // done. The box can take a while to list the new version. The total is about 60 s, then we report.
+  var PACK_READBACK_WAITS_MS = [2000, 4000, 8000, 12000, 15000, 19000];
+
   var api = {
+    TYPE_LABELS: TYPE_LABELS,
+    typeLabel: typeLabel,
+    plainText: plainText,
+    markdownSections: markdownSections,
+    searchTextOf: searchTextOf,
+    matchesQuery: matchesQuery,
+    matchesStatus: matchesStatus,
+    sortRows: sortRows,
+    SORT_KEYS: SORT_KEYS,
+    PACK_READBACK_WAITS_MS: PACK_READBACK_WAITS_MS,
     DEFAULT_CATALOG_BASE: DEFAULT_CATALOG_BASE,
     BYOW_RECORD_NAME: BYOW_RECORD_NAME,
     byowEnabled: byowEnabled,

@@ -129,7 +129,14 @@ function setup(opts) {
     });
     $httpBackend.whenGET(/\/api\/3\/widgets\?/).respond(() => [200, { "hydra:member": state.widgets }]);
     // Solution packs and playbook collections on the box (empty unless a case says otherwise).
-    $httpBackend.whenPOST(/\/api\/query\/solutionpacks/).respond(() => [200, { "hydra:member": state.packs || [] }]);
+    // opts.packLateAfter: after the upload the box lists the pack only on the Nth read-back (Infinity = never).
+    $httpBackend.whenPOST(/\/api\/query\/solutionpacks/).respond(() => {
+      if (state.uploaded && opts.packLateAfter && state.packs.length === 0) {
+        state.packReads = (state.packReads || 0) + 1;
+        if (state.packReads >= opts.packLateAfter) state.packs = [{ uuid: "p-1", name: "miniDemoPack", version: "1.0.0", draft: false }];
+      }
+      return [200, { "hydra:member": state.packs || [] }];
+    });
     // The list only: exact path or query, so the single-collection read below is not answered with the list.
     $httpBackend.whenGET(/\/api\/3\/workflow_collections(\?|$)/).respond(() => [200, { "hydra:member": state.collections || [] }]);
     $httpBackend.whenPOST(/\/api\/3\/solutionpacks\/install/).respond((method, url, data) => {
@@ -137,7 +144,8 @@ function setup(opts) {
       if (/\$type=connector/.test(url) && opts.connectorsAfter) state.connectorList = opts.connectorsAfter;
       if (/\$type=solutionpack/.test(url)) {
         state.calls.packUploads.push(url);
-        state.packs = [{ uuid: "p-1", name: "miniDemoPack", version: "1.0.0", draft: false }];
+        state.uploaded = true;
+        state.packs = opts.packLateAfter ? [] : [{ uuid: "p-1", name: "miniDemoPack", version: "1.0.0", draft: false }];
         return [200, { name: "miniDemoPack", version: "1.0.0", importJob: { uuid: "job-1" } }];
       }
       return [200, { uuid: NEW_UUID, name: "ztpTemplateMap", version: "1.0.1", draft: true }];
@@ -194,11 +202,11 @@ async function ready($httpBackend) {
 
 // Let the promise chain run and flush each mocked HTTP request or poll timer as
 // it appears, until the update settles.
-async function settle(maybePromise, $httpBackend, $timeout) {
+async function settle(maybePromise, $httpBackend, $timeout, max = 60) {
   const promise = Promise.resolve(maybePromise);
   let done = false;
   promise.then(() => { done = true; }, () => { done = true; });
-  for (let i = 0; i < 60 && !done; i++) {
+  for (let i = 0; i < max && !done; i++) {
     await new Promise((r) => setTimeout(r, 0));
     ROOT.$digest();
     try { $httpBackend.flush(); } catch (e) { /* nothing pending yet */ }
@@ -496,7 +504,7 @@ describe("soarshelfUpdater view controller", () => {
       installed: [], byow: true, connectors: [], connectorsAfter: FLEX_NEW, extraDetail: FLEX_DETAIL,
     });
     await ready($httpBackend);
-    $scope.toggleAvailable();
+    $scope.setStatus("notInstalled");
     const flex = $scope.rows.find((r) => r.slug === "fortinet-fortiflex");
     expect(flex.status).toBe("not-installed");
     expect(flex.canInstall).toBe(true);
@@ -513,7 +521,7 @@ describe("soarshelfUpdater view controller", () => {
     });
     await ready($httpBackend);
     expect($scope.customConnectors).toBe(false);
-    $scope.toggleAvailable();
+    $scope.setStatus("notInstalled");
     const flex = $scope.rows.find((r) => r.slug === "fortinet-fortiflex");
     await withSubtle(() => settle($scope.installConnector(flex), $httpBackend, $timeout));
     expect(state.calls.posts).toHaveLength(0);
@@ -539,7 +547,7 @@ describe("soarshelfUpdater view controller", () => {
   test("a widget that is not installed gets Install (Build Your Own Widget on) and reports Installed", async () => {
     const { $scope, $httpBackend, $timeout, state } = setup({ installed: [], byow: true });
     await ready($httpBackend);
-    $scope.toggleAvailable();
+    $scope.setStatus("notInstalled");
     const ztp = $scope.rows.find((r) => r.slug === "ztpf-template-map");
     expect(ztp.canInstall).toBe(true);
     await withSubtle(() => settle($scope.update(ztp), $httpBackend, $timeout));
@@ -629,6 +637,32 @@ describe("solution packs and playbook collections", () => {
       expect(state.calls.packUploads).toEqual(["/api/3/solutionpacks/install?$type=solutionpack"]);
       expect($scope.progress["mini-pack"]).toBe("Installed Mini demo pack 1.0.0 (1 playbook in the pack).");
       expect(state.calls.triggers).toHaveLength(0);
+    });
+  });
+
+  test("a pack the box lists only on a later read-back installs (the read-back is retried, not reported at once)", async () => {
+    await withSubtle(async () => {
+      const { $scope, $httpBackend, $timeout, state } = setup({ config: TYPES_ALL, downloadBytes: PACK_BYTES,
+        packLateAfter: 3, extraDetail: { "mini-pack": packDetail() } });
+      await ready($httpBackend);
+      const row = rowOf($scope, "mini-pack");
+      const ok = await settle($scope.installItem(row), $httpBackend, $timeout);
+      expect(ok).toBe(true);
+      expect(state.packReads).toBe(3);
+      expect($scope.progress["mini-pack"]).toBe("Installed Mini demo pack 1.0.0 (1 playbook in the pack).");
+    });
+  });
+
+  test("a pack the box never lists is reported only after the read-back backoff (about 60 s in total)", async () => {
+    await withSubtle(async () => {
+      const { $scope, $httpBackend, $timeout, state } = setup({ config: TYPES_ALL, downloadBytes: PACK_BYTES,
+        packLateAfter: Infinity, extraDetail: { "mini-pack": packDetail() } });
+      await ready($httpBackend);
+      const row = rowOf($scope, "mini-pack");
+      const ok = await settle($scope.installItem(row), $httpBackend, $timeout, 300);
+      expect(ok).toBe(false);
+      expect(state.packReads).toBe(7); // the first read after the import, then one per backoff wait
+      expect($scope.progress["mini-pack"]).toBe("The pack was imported but the box does not list 1.0.0 yet. Check Content Hub.");
     });
   });
 
