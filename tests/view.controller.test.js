@@ -141,6 +141,17 @@ function setup(opts) {
     $httpBackend.whenGET(/\/api\/3\/workflow_collections(\?|$)/).respond(() => [200, { "hydra:member": state.collections || [] }]);
     $httpBackend.whenPOST(/\/api\/3\/solutionpacks\/install/).respond((method, url, data) => {
       state.calls.posts.push({ url, data });
+      if (/\$type=connector/.test(url) && opts.connectorUploadFail) {
+        // The box removes the active connector before it validates the upload; a rejection is not undone.
+        state.connectorList = opts.connectorAfterFail || [];
+        return [opts.connectorUploadFail.status, opts.connectorUploadFail.body];
+      }
+      const body = typeof data === "string" ? JSON.parse(data) : data;
+      if (body && body.name && opts.restoreList && !/\$type=/.test(url)) {
+        state.calls.restores = (state.calls.restores || []).concat([body]);
+        state.connectorList = opts.restoreList;
+        return [200, { name: data.name, version: data.version }];
+      }
       if (/\$type=connector/.test(url) && opts.connectorsAfter) state.connectorList = opts.connectorsAfter;
       if (/\$type=solutionpack/.test(url)) {
         state.calls.packUploads.push(url);
@@ -364,6 +375,45 @@ describe("soarshelfUpdater view controller", () => {
     expect(state.calls.posts).toHaveLength(1);
     expect($scope.progress["fortinet-fortiflex"]).toMatch(/Updated to 1\.1\.0, but 1 configuration\(s\) are missing: Lab/);
     expect($scope.progress["fortinet-fortiflex"]).not.toMatch(/kept/);
+  });
+
+  test("a rejected connector Update shows the server's response message, not a bare Update failed", async () => {
+    const { $scope, $httpBackend, $timeout } = setup({
+      installed: [], byow: false, connectors: FLEX_OLD, connectorsAfter: FLEX_NEW, extraDetail: FLEX_DETAIL,
+      configs: { 183: [LAB] }, connectorUploadFail: { status: 400, body: { message: "Connector with same name is already active." } },
+      connectorAfterFail: [], restoreList: FLEX_OLD,
+    });
+    await ready($httpBackend);
+    const flex = $scope.rows.find((r) => r.slug === "fortinet-fortiflex");
+    await withSubtle(() => settle($scope.updateConnector(flex), $httpBackend, $timeout));
+    expect($scope.progress["fortinet-fortiflex"]).toMatch(/Connector with same name is already active\./);
+    expect($scope.progress["fortinet-fortiflex"]).not.toBe("Update failed.");
+  });
+
+  test("a failed connector Update that leaves the box without the connector reinstalls the installed version", async () => {
+    const { $scope, $httpBackend, $timeout, state } = setup({
+      installed: [], byow: false, connectors: FLEX_OLD, connectorsAfter: FLEX_NEW, extraDetail: FLEX_DETAIL,
+      configs: { 183: [LAB] }, connectorUploadFail: { status: 500, body: { message: "boom" } },
+      connectorAfterFail: [], restoreList: FLEX_OLD,
+    });
+    await ready($httpBackend);
+    const flex = $scope.rows.find((r) => r.slug === "fortinet-fortiflex");
+    await withSubtle(() => settle($scope.updateConnector(flex), $httpBackend, $timeout));
+    expect(state.calls.restores).toEqual([{ name: "fortinet-fortiflex", version: "1.0.0" }]);
+    expect($scope.progress["fortinet-fortiflex"]).toMatch(/Restored fortinet-fortiflex 1\.0\.0 from Content Hub/);
+  });
+
+  test("a failed connector Update while the box still lists the old version does not reinstall anything", async () => {
+    const { $scope, $httpBackend, $timeout, state } = setup({
+      installed: [], byow: false, connectors: FLEX_OLD, connectorsAfter: FLEX_NEW, extraDetail: FLEX_DETAIL,
+      configs: { 183: [LAB] }, connectorUploadFail: { status: 400, body: { message: "bad package" } },
+      connectorAfterFail: FLEX_OLD, restoreList: FLEX_OLD,
+    });
+    await ready($httpBackend);
+    const flex = $scope.rows.find((r) => r.slug === "fortinet-fortiflex");
+    await withSubtle(() => settle($scope.updateConnector(flex), $httpBackend, $timeout));
+    expect(state.calls.restores).toBeUndefined();
+    expect($scope.progress["fortinet-fortiflex"]).toMatch(/bad package/);
   });
 
   test("connector Update with a sha256 mismatch refuses before the upload", async () => {

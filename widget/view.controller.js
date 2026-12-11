@@ -396,7 +396,7 @@
           var forbidden = err && err.status === 403;
           $scope.progress[row.slug] = forbidden
             ? "Your account lacks permission to install widgets on this FortiSOAR."
-            : (err && err.message) || (fresh ? "Install failed." : "Update failed.");
+            : serverDetail(err) || (fresh ? "Install failed." : "Update failed.");
         });
     };
 
@@ -455,11 +455,45 @@
         })
         .catch(function (err) {
           var forbidden = err && err.status === 403;
-          $scope.progress[row.slug] = forbidden
-            ? "Your account lacks permission to install connectors on this FortiSOAR."
-            : (err && err.message) || "Update failed.";
+          if (forbidden) {
+            $scope.progress[row.slug] = "Your account lacks permission to install connectors on this FortiSOAR.";
+            return;
+          }
+          var detail = serverDetail(err) || "Update failed.";
+          // The box removes the active connector before it validates an upload, and a
+          // rejection is not undone. When it no longer lists the connector, put the
+          // installed version back from Content Hub (the same call its Install button makes).
+          return loadInstalledConnectors().then(function (res) {
+            if (!res.ok || (res.list || []).some(function (c) { return c.name === installedRec.name; })) {
+              $scope.progress[row.slug] = detail;
+              return;
+            }
+            var lost = before.map(function (c) { return c.name; });
+            var lostNote = lost.length
+              ? " Configurations removed with it: " + lost.join(", ") + ". Re-create them in Connectors."
+              : "";
+            return $http.post(M.connectorHubInstallUrl(), { name: installedRec.name, version: installedRec.version })
+              .then(function () {
+                $scope.progress[row.slug] = detail + " Restored " + installedRec.name + " " + installedRec.version +
+                  " from Content Hub." + lostNote;
+                return $scope.refresh();
+              }, function (rerr) {
+                $scope.progress[row.slug] = detail + " The box no longer lists " + installedRec.name +
+                  " and restoring " + installedRec.version + " failed (" + (serverDetail(rerr) || "no detail") + ")." + lostNote;
+              });
+          });
         });
     };
+
+    // The server's own reason for a refused install (response message), or "" when it gave none.
+    function serverDetail(err) {
+      var d = err && err.data;
+      var m = (d && typeof d === "object" && (d.message || d.error || d["hydra:description"])) ||
+        (typeof d === "string" ? d : "") || (err && err.message) || "";
+      if (!m && err && err.status) m = "HTTP " + err.status;
+      m = String(m).replace(/\s+/g, " ").trim();
+      return m.length > 300 ? m.slice(0, 297) + "..." : m;
+    }
 
     // Install a connector that is not on the box yet: verified download, a
     // non-replacing upload, then wait until the box lists it.
@@ -496,7 +530,7 @@
           var forbidden = err && err.status === 403;
           $scope.progress[row.slug] = forbidden
             ? "Your account lacks permission to install connectors on this FortiSOAR."
-            : (err && err.message) || "Install failed.";
+            : serverDetail(err) || "Install failed.";
         });
     };
 
@@ -541,7 +575,7 @@
       return run.then(function () {
         return true;
       }).catch(function (err) {
-        $scope.progress[row.slug] = (err && err.message) || "Install failed.";
+        $scope.progress[row.slug] = serverDetail(err) || "Install failed.";
         return false;
       });
     };
